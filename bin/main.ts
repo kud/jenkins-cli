@@ -590,11 +590,8 @@ program
       if (cmd.watch && !jsonFlag && process.stdout.isTTY) {
         const { watchStages } = await import("../src/stages-watch.js")
         await watchStages(
-          () => client.getPipelineStages(job, ref).then(term().deep),
-          {
-            color: useColor(),
-            label: `${job}${ref ? ` #${ref}` : ""}`,
-          },
+          (build) => client.getPipelineStages(job, build).then(term().deep),
+          { color: useColor(), job, build: ref },
         )
         return
       }
