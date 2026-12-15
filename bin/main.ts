@@ -860,6 +860,10 @@ program
     }
   })
 
+// The explorer is closed but its requests may not be: an open one keeps Node
+// alive until it answers or times out, which reads as `q` having frozen.
+const leaveExplorer = (): never => process.exit()
+
 program
   .command("interactive [job]")
   .description(
@@ -895,6 +899,7 @@ program
         noTerminfo: !!root.noTerminfo,
         jobsFilter,
       })
+      leaveExplorer()
     } catch (e) {
       formatError(e)
       process.exit(1)
@@ -959,6 +964,7 @@ program.action(async () => {
       noTerminfo: !!opts.noTerminfo,
       jobsFilter,
     })
+    leaveExplorer()
   } catch (e) {
     formatError(e)
     process.exit(1)
