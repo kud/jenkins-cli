@@ -71,15 +71,18 @@ const serve = (
 
 test("open passes the URL to the opener as one argument, never through a shell", async () => {
   const { dir, env } = sandbox()
-  // A fake xdg-open that records the argv it was given.
+  // Fake openers that record the argv they were given. Every name the CLI may
+  // look up is covered, or the real one would open a browser.
   const bin = join(dir, "bin")
   const log = join(dir, "argv.log")
   spawnSync("mkdir", ["-p", bin])
-  writeFileSync(
-    join(bin, "xdg-open"),
-    `#!/bin/sh\nprintf '%s\\n' "$#" "$@" > "${log}"\n`,
-  )
-  chmodSync(join(bin, "xdg-open"), 0o755)
+  for (const opener of ["open", "xdg-open"]) {
+    writeFileSync(
+      join(bin, opener),
+      `#!/bin/sh\nprintf '%s\\n' "$#" "$@" > "${log}"\n`,
+    )
+    chmodSync(join(bin, opener), 0o755)
+  }
   const marker = join(dir, "marker")
   const envWithBin = { ...env, PATH: `${bin}:${process.env.PATH}` }
   const common = ["--url", "http://127.0.0.1:9", "--user", "u", "--token", "t"]
