@@ -118,6 +118,86 @@ const stageStyle = (status: string) => {
   }
 }
 
+const statusOf = (stage): string => String(stage?.status || "").toUpperCase()
+const isActive = (stage) => /IN_PROGRESS|RUNNING|PAUSED/.test(statusOf(stage))
+const isFailed = (stage) => /FAIL/.test(statusOf(stage))
+const isPassed = (stage) => statusOf(stage) === "SUCCESS"
+const isNotRun = (stage) => /NOT_EXECUTED|SKIPPED/.test(statusOf(stage))
+
+// Header of the live view: `acme/api-gateway/master #42 · IN_PROGRESS · 9/16 ·
+// 18m31s`, kept on one line. Short of room, the job gives way first (leading
+// folders, then all of it), then the elapsed time.
+export function formatWatchHeader(
+  data,
+  { color = false, width = 80, job = "", build = "" } = {},
+) {
+  const ell = DISABLE_UNICODE_ICONS ? "..." : "…"
+  const stages = data?.stages || []
+  const status = data?.status || "?"
+  const number = build ? `#${build}` : ""
+  const done = stages.filter((s) => !isActive(s) && !isNotRun(s)).length
+  const progress = stages.length ? `${done}/${stages.length}` : ""
+  const elapsed = fmtMillis(data?.durationMillis)
+
+  const segments = job.split("/")
+  const jobs: string[] = [
+    job,
+    ...segments
+      .slice(1)
+      .map((_, i) => `${ell}/${segments.slice(i + 1).join("/")}`),
+    ...(number ? [""] : []),
+  ]
+  const candidates: [string, string][] = [
+    ...jobs.map((name): [string, string] => [
+      [name, number].filter(Boolean).join(" "),
+      elapsed,
+    ]),
+    [number || job, ""],
+  ]
+  const parts = ([title, time]: [string, string]) =>
+    [title, status, progress, time].filter(Boolean)
+  const chosen =
+    candidates.find((c) => parts(c).join(" · ").length <= width) ??
+    candidates.at(-1)
+  return parts(chosen)
+    .map((p) => (p === status && color ? stageStyle(status).paint(p) : p))
+    .join(" · ")
+}
+
+// Shrink a stage list to at most `max` rows for a terminal too short for the
+// tree. Passed stages fold into one line first, then the ones not run; running
+// and failed stages are the last to go.
+export function foldStages(stages, max: number) {
+  const fold = (rows, matches, status: string, name: (n: number) => string) => {
+    const folded = rows.filter(matches)
+    if (rows.length <= max || folded.length < 2) return rows
+    const summary = { name: name(folded.length), status, count: folded.length }
+    return rows.flatMap((r) =>
+      !matches(r) ? [r] : r === folded[0] ? [summary] : [],
+    )
+  }
+  const passed = fold(stages, isPassed, "SUCCESS", (n) => `${n} stages done`)
+  const rows = fold(
+    passed,
+    isNotRun,
+    "NOT_EXECUTED",
+    (n) => `${n} stages not run`,
+  )
+  if (rows.length <= max) return rows
+
+  const urgent = (r) => (isActive(r) || isFailed(r) ? 0 : 1)
+  const byUrgency = [...rows].sort((a, b) => urgent(a) - urgent(b))
+  if (max <= 1) return byUrgency.slice(0, 1)
+  const kept = new Set(byUrgency.slice(0, max - 1))
+  const hidden = rows
+    .filter((r) => !kept.has(r))
+    .reduce((n, r) => n + (r.count ?? 1), 0)
+  return [
+    ...rows.filter((r) => kept.has(r)),
+    { name: `${hidden} more stages`, status: "" },
+  ]
+}
+
 // A vertical pipeline flow: one stage per line down a spine, with the status
 // glyph coloured and names/durations aligned into columns so many-stage
 // pipelines stay scannable (a horizontal flow wraps into an unreadable block).
@@ -125,12 +205,18 @@ const stageStyle = (status: string) => {
 // distinguished, so this renders the sequence in order.
 export function formatPipelineGraph(
   data,
-  { color = false, width = 80, label = "Build", runningFrame = "" } = {},
+  {
+    color = false,
+    width = 80,
+    label = "Build",
+    runningFrame = "",
+    header = "",
+  } = {},
 ) {
   const ascii = DISABLE_UNICODE_ICONS
   const paint = (fn, s: string) => (color ? fn(s) : s)
   const overall = stageStyle(data?.status)
-  const header = `${label} · ${paint(overall.paint, data?.status || "?")} · ${fmtMillis(data?.durationMillis)}`
+  header ||= `${label} · ${paint(overall.paint, data?.status || "?")} · ${fmtMillis(data?.durationMillis)}`
 
   const stages = data?.stages || []
   if (!stages.length)

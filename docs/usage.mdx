@@ -21,6 +21,7 @@ description: "Scriptable command reference — the cheat sheet, non-interactive 
 | Test summary        | `jenkins test-report job 456`                 | Add `--json` for details                        |
 | Why it failed       | `jenkins why job 456`                         | Failing stages, log tail, failed tests          |
 | Pipeline stages     | `jenkins stages job 456`                      | Needs workflow-api plugin                       |
+| Watch the stages    | `jenkins stages job --watch`                   | Live until that build ends                      |
 | Queue list          | `jenkins queue`                               | Items with flags                                |
 | Cancel queue        | `jenkins queue-cancel 123`                    | Immediate POST                                  |
 | Search jobs         | `jenkins search api -l 200`                   | BFS substring matching                          |
