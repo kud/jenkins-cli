@@ -113,10 +113,7 @@ test("the spinner keeps turning while an answer is awaited", async () => {
 })
 
 test("the first answer pins the build for every later poll", async () => {
-  const latest = [
-    build(9, { id: "42" }),
-    build(16, { id: "43", over: true }),
-  ]
+  const latest = [build(9, { id: "42" }), build(16, { id: "43", over: true })]
   const asked: (string | undefined)[] = []
   const terminal = new FakeTerminal(100, 40)
   const result = await watchStages(
@@ -132,13 +129,78 @@ test("the first answer pins the build for every later poll", async () => {
   assert.match(terminal.text()[0], /#42 · SUCCESS/)
 })
 
-test("a failed poll ends the watch with the cursor restored", async () => {
+const httpError = (status: number) =>
+  Object.assign(new Error(`HTTP ${status}`), { status })
+
+test("failed polls keep the last tree under a note, then recover", async () => {
   const terminal = new FakeTerminal(100, 40)
-  await assert.rejects(
-    watch(terminal, [build(9), new Error("HTTP 500")]),
-    /HTTP 500/,
+  const seen = new Set<string>()
+  const last = build(16, { over: true })
+  const asked = await watch(
+    terminal,
+    [
+      build(9),
+      httpError(503),
+      httpError(0),
+      "<html>Jenkins is getting ready</html>",
+      build(12),
+      httpError(503),
+      last,
+    ],
+    () => {
+      const text = terminal.text()
+      assert.equal(text.filter((l) => l.includes("Stage ")).length, 16)
+      if (text.length > 18) seen.add(text[18])
+    },
   )
+  assert.deepEqual(asked.slice(1), Array(6).fill("42"))
+  assert.deepEqual(
+    [...seen],
+    [1, 2, 3].map((n) => `Jenkins isn't answering, retrying (${n}/8)`),
+  )
+  assert.equal(terminal.text().length, 18)
+  assert.match(terminal.text()[0], /SUCCESS/)
+})
+
+test("the note fits a terminal shorter than the tree", async () => {
+  const terminal = new FakeTerminal(100, 11)
+  await watch(
+    terminal,
+    [build(9), httpError(503), build(16, { over: true })],
+    () => {
+      assert.equal(terminal.scrollback.length, 0)
+      assert.match(terminal.text()[0], /#42/)
+    },
+  )
+})
+
+test("several failures in a row give up with a clear error", async () => {
+  const terminal = new FakeTerminal(100, 40)
+  let asked = 0
+  await assert.rejects(
+    watchStages(
+      async () => {
+        if (asked++ === 0) return build(9)
+        throw httpError(503)
+      },
+      { color: false, job, out: terminal, sleep: async () => {} },
+    ),
+    /stopped answering: gave up after 8 failed attempts in a row \(HTTP 503\)/,
+  )
+  assert.equal(asked, 9)
+  assert.equal(terminal.text().length, 18, "the last tree stays, the note goes")
   assert.equal(terminal.cursorVisible, true)
+})
+
+test("a refused login or an unknown build ends the watch at once", async () => {
+  for (const status of [401, 403, 404]) {
+    const terminal = new FakeTerminal(100, 40)
+    const error = httpError(status)
+    const answers = [build(9), error, build(16, { over: true })]
+    await assert.rejects(watch(terminal, answers), error)
+    assert.doesNotMatch(terminal.text().join("\n"), /retrying/)
+    assert.equal(terminal.cursorVisible, true)
+  }
 })
 
 test("a terminal shorter than the tree folds it, then prints it whole at the end", async () => {

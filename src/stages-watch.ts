@@ -10,6 +10,8 @@ import { SPINNER_FRAMES } from "./spinner.js"
 const TICK_MS = 125
 const POLL_EVERY = 20 // re-fetch every 20 ticks (~2.5s); animate every tick
 
+const MAX_FAILED_POLLS = 8 // in a row: ~20s when refused, longer on timeouts
+
 const HIDE_CURSOR = "\x1b[?25l"
 const SHOW_CURSOR = "\x1b[?25h"
 
@@ -24,6 +26,18 @@ const isRunning = (data: any): boolean => {
 
 const buildNumberOf = (data: any): string | undefined =>
   /^\d+$/.test(String(data?.id ?? "")) ? String(data.id) : undefined
+
+// Asking again cannot help when Jenkins refuses the credentials or does not know
+// the build. Anything else (no connection, timeout, 5xx, throttling) may pass.
+const isFinal = (error: any): boolean => {
+  const status = Number(error?.status)
+  return status >= 400 && status < 500 && status !== 408 && status !== 429
+}
+
+const reasonOf = (error: any): string => {
+  if (error?.status) return `HTTP ${error.status}`
+  return error?.status === 0 ? "no response" : "unreadable answer"
+}
 
 interface WatchOptions {
   color: boolean
@@ -40,6 +54,9 @@ interface WatchOptions {
 //
 // The first answer decides which build is watched: from then on that number is
 // asked for, so a newer build starting meanwhile cannot take over the view.
+//
+// A failed poll leaves the last tree up with a note under it and is tried again;
+// only several in a row end the watch.
 export const watchStages = async (
   fetchStages: (build?: string) => Promise<any>,
   { color, job, build, out = process.stdout, sleep = sleepFor }: WatchOptions,
@@ -47,7 +64,7 @@ export const watchStages = async (
   const frame = createLiveFrame(out)
   let drawn = false
 
-  const draw = (data: any, runningFrame: string) => {
+  const draw = (data: any, runningFrame: string, failed = 0) => {
     const { columns: width, rows } = terminalSize(out)
     const number = buildNumberOf(data) ?? build
     const header = formatWatchHeader(data, { color, width, job, build: number })
@@ -59,7 +76,9 @@ export const watchStages = async (
 
     const stages = data?.stages || []
     const full = render(stages)
-    const room = rows - 1
+    const notice = `Jenkins isn't answering, retrying (${failed}/${MAX_FAILED_POLLS})`
+    const footer = failed ? [color ? chalk.dim(notice) : notice] : []
+    const room = rows - 1 - footer.length
     // The closing frame is never repainted, so it can be the full tree even
     // where the live one had to be folded.
     const lines =
@@ -69,7 +88,7 @@ export const watchStages = async (
             0,
             Math.max(1, room),
           )
-    frame.draw(lines)
+    frame.draw([...lines, ...footer])
     drawn = true
   }
 
@@ -93,16 +112,26 @@ export const watchStages = async (
     let data = await fetchStages(build)
     const pinned = buildNumberOf(data) ?? build
     let polling = false
-    let failure: { error: unknown } | undefined
+    let failed = 0
+    let failure: Error | undefined
 
     // Runs beside the animation: the last known tree stays up, still spinning,
     // until the answer arrives.
     const poll = async () => {
       polling = true
       try {
-        data = await fetchStages(pinned)
+        const answer = await fetchStages(pinned)
+        // A proxy or a starting Jenkins can answer 200 with an HTML page.
+        if (!answer?.status) throw new Error("not a pipeline description")
+        data = answer
+        failed = 0
       } catch (error) {
-        failure = { error }
+        failed++
+        if (isFinal(error)) failure = error
+        else if (failed >= MAX_FAILED_POLLS)
+          failure = new Error(
+            `Jenkins stopped answering: gave up after ${failed} failed attempts in a row (${reasonOf(error)}). The build may still be running.`,
+          )
       } finally {
         polling = false
       }
@@ -110,12 +139,15 @@ export const watchStages = async (
 
     for (let tick = 0; ;) {
       const running = isRunning(data)
-      draw(data, running ? SPINNER_FRAMES[tick % SPINNER_FRAMES.length] : "")
+      const spinner = running
+        ? SPINNER_FRAMES[tick % SPINNER_FRAMES.length]
+        : ""
+      draw(data, spinner, failure ? 0 : failed)
+      if (failure) throw failure
       if (!running) return data
       await sleep(TICK_MS)
       tick++
       if (tick % POLL_EVERY === 0 && !polling) void poll()
-      if (failure) throw failure.error
     }
   } finally {
     process.off("SIGINT", onSigint)
