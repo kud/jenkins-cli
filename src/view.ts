@@ -52,6 +52,9 @@ export type State =
   | "running"
   | "paused"
   | "no builds"
+  | "no jobs"
+  | "folder"
+  | "disabled"
   | "unknown"
 
 type Paint = (text: string) => string
@@ -67,6 +70,9 @@ const STATES: Record<State, { glyph: string; ascii: string; paint: Paint }> = {
   skipped: { glyph: "-", ascii: "-", paint: chalk.dim },
   "not run": { glyph: "-", ascii: "-", paint: chalk.dim },
   "no builds": { glyph: "-", ascii: "-", paint: chalk.dim },
+  "no jobs": { glyph: "-", ascii: "-", paint: chalk.dim },
+  folder: { glyph: " ", ascii: " ", paint: chalk.blue },
+  disabled: { glyph: "-", ascii: "-", paint: chalk.dim },
   running: { glyph: SPINNER_FRAMES[0], ascii: "/", paint: chalk.cyan },
   paused: { glyph: "◆", ascii: "*", paint: chalk.blue },
   unknown: { glyph: "?", ascii: "?", paint: chalk.dim },
@@ -159,6 +165,10 @@ export const widest = (cells: string[]): number =>
 const INDENT = "  "
 export const indentOf = (view: View) => (view.terminal ? INDENT : "")
 
+// A heading for something that has no state of its own, such as a folder.
+export const formatTitle = (view: View, name: string, said: string): string =>
+  `${indentOf(view)}${paintWith(view, chalk.bold, name)}${view.ascii ? " - " : " · "}${dim(view, said)}`
+
 interface Heading {
   state: State
   job: string
@@ -226,6 +236,8 @@ export interface Row {
   state?: State
   name: string
   duration?: number
+  // A build number, shown where a row without one has its duration.
+  build?: string
   reason?: string
   id?: string
   // How many stages the row stands for.
@@ -233,15 +245,16 @@ export interface Row {
 }
 
 // State, name, duration and reason, in columns. At a terminal a name gives way
-// to the width; the state and the duration never do.
+// to the width; the state, the duration and the build number never do.
 export const formatRows = (
   view: View,
   rows: Row[],
   { ids = false, tick = undefined as number | undefined } = {},
 ): string[] => {
   const words = rows.map((r) => r.state ?? "")
-  const times = rows.map((r) =>
-    r.duration === undefined ? "" : formatDuration(r.duration),
+  const times = rows.map(
+    (r) =>
+      r.build ?? (r.duration === undefined ? "" : formatDuration(r.duration)),
   )
   const idCells = ids ? rows.map((r) => r.id ?? "") : []
   const wordWidth = widest(words)
@@ -275,11 +288,11 @@ export const formatRows = (
   }
 
   return rows.map((row, i) => {
-    const { state, duration } = row
+    const { state } = row
     const paint = state ? STATES[state].paint : chalk.dim
     const name = view.terminal ? shorten(view, row.name, nameWidth) : row.name
     const loud = state === "failed"
-    const quiet = state === "skipped" || state === "not run" || !state
+    const quiet = !state || STATES[state].paint === chalk.dim
     const paintName: Paint = loud
       ? chalk.red.bold
       : quiet
@@ -305,8 +318,8 @@ export const formatRows = (
       times[i],
     )
     if (withReason) return (lead + withReason).trimEnd()
-    const time =
-      duration === undefined ? "" : dim(view, padLeft(times[i], timeWidth))
+    const align = row.build ? pad : padLeft
+    const time = times[i] && dim(view, align(times[i], timeWidth))
     return `${lead}${paintWith(view, paintName, time ? pad(name, nameWidth) : name)}${time ? `  ${time}` : ""}`.trimEnd()
   })
 }

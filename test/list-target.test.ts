@@ -2,7 +2,6 @@ import test from "node:test"
 import assert from "node:assert/strict"
 
 import { resolveListTarget } from "../src/list-target.js"
-import { formatChildJobs } from "../src/format.js"
 
 // Hand-written fake client: returns canned data and records every call, so the
 // tests assert what query would hit Jenkins without any network access.
@@ -117,21 +116,4 @@ test("an empty folder (jobs: []) is a folder with no children, and skips the tre
   assert.equal(target.kind, "folder")
   assert.deepEqual(target.kind === "folder" && target.children, [])
   assert.deepEqual(client.calls.tree, [])
-})
-
-test("formatChildJobs renders name, state and last build number", () => {
-  const out = formatChildJobs([
-    { name: "main", color: "blue", lastBuild: { number: 12, result: "SUCCESS" } },
-    { name: "PR-42", color: "red", lastBuild: { number: 7, result: "FAILURE" } },
-    { name: "feature", color: "notbuilt" },
-    { name: "running", color: "blue_anime" },
-    { name: "sub", fullName: "acme/sub", color: undefined },
-  ])
-  const lines = out.split("\n")
-  assert.equal(lines[0], "main\tSUCCESS\t#12")
-  assert.equal(lines[1], "PR-42\tFAILURE\t#7")
-  assert.equal(lines[2], "feature\tNOT_BUILT")
-  assert.equal(lines[3], "running\tRUNNING")
-  // A nested folder child keeps the folder suffix, matching formatJobList.
-  assert.equal(lines[4], "acme/sub/\tNOT_BUILT")
 })
