@@ -15,6 +15,10 @@ const WRAP = { hard: true, trim: false, wordWrap: false }
 const rowsOf = (line: string, columns: number): string[] =>
   wrapAnsi(line, columns, WRAP).split("\n")
 
+// The part of a line that fits on one row.
+export const clipLine = (line: string, columns: number): string =>
+  rowsOf(line.replace(/\t/g, " "), columns)[0]
+
 const up = (n: number) => (n > 0 ? `\x1b[${n}A` : "")
 const down = (n: number) => (n > 0 ? `\x1b[${n}B` : "")
 
@@ -58,9 +62,7 @@ export const createLiveFrame = (out: FrameStream) => {
     size = next
 
     let update = resized && previous.length ? restart() : ""
-    const clipped = lines.map(
-      (line) => rowsOf(line.replace(/\t/g, " "), size.columns)[0],
-    )
+    const clipped = lines.map((line) => clipLine(line, size.columns))
 
     let row = previous.length
     const moveTo = (target: number) => {

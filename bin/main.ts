@@ -38,6 +38,15 @@ import {
   checkBuildRef,
 } from "../src/safety.js"
 import { saveArtifacts } from "../src/save-artifacts.js"
+import { createLineBuffer } from "../src/line-buffer.js"
+
+// The reader may leave before the end (`jenkins console job | head`). Stop there,
+// with the status of a program ended by SIGPIPE.
+for (const stream of [process.stdout, process.stderr])
+  stream.on("error", (e: NodeJS.ErrnoException) => {
+    if (e.code !== "EPIPE") throw e
+    process.exit(141)
+  })
 
 // Text from the Jenkins server is sanitised before it reaches a terminal; piped
 // output keeps the server's bytes. See src/safety.ts.
@@ -388,9 +397,17 @@ program
         if (json) printJson(logAsJson(job, num, text))
         else process.stdout.write(term().text(text))
       } else {
-        await client.streamConsole(job, num, (chunk) => {
-          process.stdout.write(formatLogsChunk(chunk))
+        const spinner = createSpinner("Waiting for logs…")
+        const lines = createLineBuffer((text) => {
+          spinner.stop()
+          process.stdout.write(formatLogsChunk(text))
         })
+        try {
+          await client.streamConsole(job, num, lines.push)
+        } finally {
+          spinner.stop()
+          lines.flush()
+        }
       }
     } catch (e) {
       formatError(e)
