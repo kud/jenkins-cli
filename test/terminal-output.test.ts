@@ -93,6 +93,33 @@ test("a reader that stops early ends the command without a stack trace", () =>
     },
   ))
 
+test("logs -f leaves a piped log as Jenkins wrote it", () =>
+  serve(
+    (req, res) => {
+      if (req.url!.includes("progressiveText"))
+        return res.end("\x1b[32mBUILD SUCCESS\x1b[0m\n+ docker pull x\n")
+      res.setHeader("content-type", "application/json")
+      res.end(JSON.stringify({ number: 7, building: false }))
+    },
+    async (url) => {
+      const args = [...credentials(url), "logs", "job", "7", "-f"]
+      // Icons are off in CI, in a dumb terminal and in VS Code's.
+      const env = {
+        ...sandbox().env,
+        CI: "",
+        TERM: "xterm-256color",
+        TERM_PROGRAM: "",
+      }
+      const plain = await run(args, env)
+      assert.equal(
+        plain.stdout,
+        "\x1b[32mBUILD SUCCESS\x1b[0m\n+ docker pull x\n",
+      )
+      const pretty = await run(["--pretty", ...args], env)
+      assert.match(pretty.stdout, /^✅ BUILD SUCCESS\n🐳/)
+    },
+  ))
+
 test("logs -f keeps a line whole when it arrives in two parts", () =>
   serve(
     (req, res) => {
@@ -108,7 +135,7 @@ test("logs -f keeps a line whole when it arrives in two parts", () =>
       res.end(first ? "one \x1b[3" : "1mred\nlast")
     },
     async (url) => {
-      const args = [...credentials(url), "logs", "job", "7", "-f"]
+      const args = ["--pretty", ...credentials(url), "logs", "job", "7", "-f"]
       const res = await run(args, sandbox().env)
       assert.equal(res.code, 0, res.stderr)
       assert.equal(res.stdout, "one red\nlast")

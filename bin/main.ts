@@ -397,10 +397,12 @@ program
         if (json) printJson(logAsJson(job, num, text))
         else process.stdout.write(term().text(text))
       } else {
+        // A file or a pipe gets the log as Jenkins wrote it, like `logs` does.
+        const decorate = process.stdout.isTTY || program.opts().pretty
         const spinner = createSpinner("Waiting for logs…")
         const lines = createLineBuffer((text) => {
           spinner.stop()
-          process.stdout.write(formatLogsChunk(text))
+          process.stdout.write(decorate ? formatLogsChunk(text) : text)
         })
         try {
           await client.streamConsole(job, num, lines.push)
