@@ -38,6 +38,7 @@ import {
 } from "../src/safety.js"
 import { createStagesReader, formatStages } from "../src/stages-view.js"
 import { viewFor } from "../src/view.js"
+import { unreadBuilds, unreadFolders } from "../src/unread.js"
 import { saveArtifacts } from "../src/save-artifacts.js"
 import { createLineBuffer } from "../src/line-buffer.js"
 
@@ -739,7 +740,7 @@ program
 program
   .command("list [jobOrUrl]")
   .description(
-    "List top-level jobs (no argument; --all to recurse into folders),, recent builds for a job, or the child jobs of a folder or multibranch job (by name or URL)",
+    "List top-level jobs (no argument; --all to recurse into folders), recent builds for a job, or the child jobs of a folder or multibranch job (by name or URL)",
   )
   .option("-l, --limit <n>", "Limit results")
   .option(
@@ -758,10 +759,12 @@ program
         const limit = cmd.limit ? parseInt(cmd.limit, 10) : 0
         let jobs
         if (cmd.all) {
+          const unread = unreadFolders()
           const spinner = createSpinner("Crawling jobs…")
           try {
             jobs = await client.searchJobsIncremental("", {
               limit,
+              onFailure: unread.onFailure,
               onBatch: (_j, s) =>
                 spinner.setText(
                   `Crawling jobs… ${s.total} found (${s.queued} folders queued)`,
@@ -770,6 +773,7 @@ program
           } finally {
             spinner.stop()
           }
+          unread.report()
         } else {
           jobs = await withSpinner("Fetching jobs…", () => client.listJobs())
         }
@@ -791,9 +795,14 @@ program
       }
       const spec = parseBuildSpecifier(jobOrUrl)
       const limit = cmd.limit ? parseInt(cmd.limit, 10) : undefined
+      const unread = unreadBuilds()
       const target = await withSpinner("Fetching…", () =>
-        resolveListTarget(client, spec.job, { limit }),
+        resolveListTarget(client, spec.job, {
+          limit,
+          onFailure: unread.onFailure,
+        }),
       )
+      unread.report()
       if (target.kind === "folder") {
         if (jsonFlag) {
           console.log(JSON.stringify(target.children, null, 2))
@@ -956,9 +965,11 @@ program
     try {
       const client = await getClient()
       const limit = parseInt(cmd.limit, 10) || 50
+      const unread = unreadFolders()
       const jobs = await withSpinner(`Searching for "${text}"…`, () =>
-        client.searchJobs(text, limit),
+        client.searchJobs(text, limit, { onFailure: unread.onFailure }),
       )
+      unread.report()
       if (program.opts().json) {
         console.log(JSON.stringify(jobs, null, 2))
       } else {

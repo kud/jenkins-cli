@@ -251,3 +251,45 @@ test("open goes to the nested job, and fails when nothing opened", () =>
     },
     "exit 3",
   ))
+
+const partlyReadable: [RegExp, Answer][] = [
+  [/^GET \/job\/legacy\//, 403],
+  [/^GET \/job\/acme\/job\/api-gateway\//, {}],
+  [/^GET \/job\/acme\//, { jobs: [{ name: "api-gateway", color: "blue" }] }],
+  [/^GET \/api\/json/, { jobs: [{ name: "acme" }, { name: "legacy" }] }],
+]
+
+for (const args of [
+  ["search", "gateway"],
+  ["list", "--all"],
+]) {
+  test(`${args.join(" ")} names a folder it could not read`, () =>
+    withCli(partlyReadable, async (jenkins) => {
+      const res = await jenkins(...args)
+      assert.equal(res.code, 0, res.stderr)
+      assert.match(res.stdout, /acme\/api-gateway/)
+      assert.doesNotMatch(res.stdout, /Warning/)
+      assert.match(res.stderr, /a folder or job could not be read/)
+      assert.match(res.stderr, /^ {2}legacy: .*403 Forbidden$/m)
+
+      const json = await jenkins("--json", ...args)
+      assert.ok(Array.isArray(JSON.parse(json.stdout)))
+      assert.match(json.stderr, /legacy/)
+    }))
+}
+
+test("list of a job names the builds it could not read", () =>
+  withCli(
+    [
+      [/^GET \/job\/api-gateway\/8\//, 500],
+      [/^GET \/job\/api-gateway\/7\//, { number: 7, result: "SUCCESS" }],
+      [/^GET \/job\/api-gateway\//, { builds: [{ number: 8 }, { number: 7 }] }],
+    ],
+    async (jenkins) => {
+      const res = await jenkins("list", "api-gateway")
+      assert.equal(res.code, 0, res.stderr)
+      assert.match(res.stdout, /7/)
+      assert.match(res.stderr, /a build could not be read/)
+      assert.match(res.stderr, /^ {2}8: .*500/m)
+    },
+  ))
