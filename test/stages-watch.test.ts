@@ -4,19 +4,17 @@ import { spawn } from "node:child_process"
 import { once } from "node:events"
 import { FakeTerminal } from "./helpers/fake-terminal.js"
 
-// See format.test.ts: the glyph set is decided at import time.
+// These tests read the Unicode glyphs.
 for (const key of [
-  "CI",
   "JENKINS_CLI_NO_ICONS",
   "JENKINS_CLI_PLAIN",
-  "TERM_PROGRAM",
 ]) {
   delete process.env[key]
 }
 if (process.env.TERM === "dumb") delete process.env.TERM
+process.env.LC_ALL = "en_GB.UTF-8"
 
 const { watchStages } = await import("../src/stages-watch.js")
-const { foldStages, formatWatchHeader } = await import("../src/format.js")
 const { createLiveFrame } = await import("../src/live-frame.js")
 
 const job = "acme/api-gateway/master"
@@ -64,16 +62,16 @@ const watch = async (
 
 const isFrame = (write: string) => write.includes("\x1b[?2026h")
 
-test("a tick rewrites the spinner row and nothing else", async () => {
+test("a tick rewrites the two spinning rows and nothing else", async () => {
   const terminal = new FakeTerminal(100, 40)
   await watch(terminal, [build(9), build(16, { over: true })])
   const ticks = terminal.writes.filter(isFrame).slice(1, 20)
   assert.equal(ticks.length, 19)
   for (const write of ticks) {
     assert.doesNotMatch(write, /\x1b\[[0-9]*J/, "no erase between ticks")
-    assert.match(write, /[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] Stage 10\b/)
-    assert.equal(write.match(/Stage \d+/g)?.length, 1)
-    assert.doesNotMatch(write, /IN_PROGRESS/)
+    assert.match(write, /[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] acme.*running Stage 10\b/)
+    assert.match(write, /[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] running +Stage 10\b/)
+    assert.equal(write.match(/Stage \d+/g)?.length, 2)
     assert.ok(write.startsWith("\x1b[?2026h") && write.endsWith("\x1b[?2026l"))
   }
 })
@@ -85,7 +83,7 @@ test("a poll leaves the same screen as a full redraw would", async () => {
   const expected = new FakeTerminal(100, 40)
   await watch(expected, [last])
   assert.deepEqual(terminal.text(), expected.text())
-  assert.equal(terminal.text()[0], `${job} #42 · SUCCESS · 16/16 · 1m16s`)
+  assert.equal(terminal.text()[0], `  ✓ ${job} #42 · passed · 1m 16s`)
   assert.equal(terminal.cursorVisible, true)
 })
 
@@ -126,7 +124,7 @@ test("the first answer pins the build for every later poll", async () => {
   )
   assert.deepEqual(asked, [undefined, "42"])
   assert.equal(result.id, "42")
-  assert.match(terminal.text()[0], /#42 · SUCCESS/)
+  assert.match(terminal.text()[0], /#42 · passed/)
 })
 
 const httpError = (status: number) =>
@@ -149,17 +147,25 @@ test("failed polls keep the last tree under a note, then recover", async () => {
     ],
     () => {
       const text = terminal.text()
-      assert.equal(text.filter((l) => l.includes("Stage ")).length, 16)
-      if (text.length > 18) seen.add(text[18])
+      assert.ok(text.some((l) => / running +Stage /.test(l)), "rows stay up")
+      const note = text.find((l) => l.includes("retrying"))
+      if (note) seen.add(note)
     },
   )
   assert.deepEqual(asked.slice(1), Array(6).fill("42"))
   assert.deepEqual(
     [...seen],
-    [1, 2, 3].map((n) => `Jenkins isn't answering, retrying (${n}/8)`),
+    [1, 2, 3].map((n) => `  Jenkins isn't answering, retrying (${n}/8)`),
   )
   assert.equal(terminal.text().length, 18)
-  assert.match(terminal.text()[0], /SUCCESS/)
+  assert.match(terminal.text()[0], /passed/)
+})
+
+test("a build waiting for an answer is still watched", async () => {
+  const terminal = new FakeTerminal(100, 40)
+  const paused = { ...build(9), status: "PAUSED_PENDING_INPUT" }
+  const asked = await watch(terminal, [paused, build(16, { over: true })])
+  assert.equal(asked.length, 2)
 })
 
 test("the note fits a terminal shorter than the tree", async () => {
@@ -188,7 +194,7 @@ test("several failures in a row give up with a clear error", async () => {
     /stopped answering: gave up after 8 failed attempts in a row \(HTTP 503\)/,
   )
   assert.equal(asked, 9)
-  assert.equal(terminal.text().length, 18, "the last tree stays, the note goes")
+  assert.equal(terminal.text().length, 13, "the last rows stay, the note goes")
   assert.equal(terminal.cursorVisible, true)
 })
 
@@ -212,35 +218,16 @@ test("a terminal shorter than the tree folds it, then prints it whole at the end
   assert.deepEqual(
     live.map((l) => l.replace(/[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]/, "*")),
     [
-      `${job} #42 · IN_PROGRESS · 9/16 · 1m9s`,
+      `  * ${job} #42 · running Stage 10 · 1m 9s`,
       "",
-      "┌─ ✓ 9 stages done",
-      "├─ * Stage 10       0s",
-      "├─ ○ Stage 11       0s",
-      "├─ ○ Stage 12       0s",
-      "├─ ○ Stage 13       0s",
-      "├─ ○ Stage 14       0s",
-      "├─ ○ Stage 15       0s",
-      "└─ ○ Stage 16       0s",
+      "  ✓ passed   9 stages",
+      "  * running  Stage 10  0s",
+      "  - skipped  6 stages",
     ],
   )
   const closing = terminal.text()
   assert.equal(closing.length, 18)
   assert.equal(closing.filter((l) => l.includes(job)).length, 1)
-})
-
-test("running and failed stages are the last to leave a folded tree", () => {
-  const stages = build(9).stages
-  stages[3].status = "FAILED"
-  const names = (max: number) => foldStages(stages, max).map((s) => s.name)
-  assert.deepEqual(names(16).length, 16)
-  assert.deepEqual(names(5), [
-    "8 stages done",
-    "Stage 4",
-    "Stage 10",
-    "6 stages not run",
-  ])
-  assert.deepEqual(names(3), ["Stage 4", "Stage 10", "14 more stages"])
 })
 
 test("resizing mid-watch leaves one clean tree", async () => {
@@ -262,20 +249,6 @@ test("a line as wide as the terminal keeps its last character", () => {
   assert.deepEqual(terminal.text(), ["0123456789", "short", "9876543210"])
 })
 
-test("the header gives up the job, then the time, to stay on one line", () => {
-  const data = { ...build(9), durationMillis: 1111000 }
-  const at = (width: number) =>
-    formatWatchHeader(data, { width, job, build: "42" })
-  assert.equal(
-    at(100),
-    "acme/api-gateway/master #42 · IN_PROGRESS · 9/16 · 18m31s",
-  )
-  assert.equal(at(56), "…/api-gateway/master #42 · IN_PROGRESS · 9/16 · 18m31s")
-  assert.equal(at(50), "…/master #42 · IN_PROGRESS · 9/16 · 18m31s")
-  assert.equal(at(36), "#42 · IN_PROGRESS · 9/16 · 18m31s")
-  assert.equal(at(28), "#42 · IN_PROGRESS · 9/16")
-})
-
 test("Ctrl-C keeps the last frame, says the build goes on and exits 130", async () => {
   const script = `
     const { watchStages } = await import("./src/stages-watch.ts")
@@ -288,9 +261,9 @@ test("Ctrl-C keeps the last frame, says the build goes on and exits 130", async 
   )
   let output = ""
   child.stdout.on("data", (chunk) => {
-    const started = output.includes("Stage 16")
+    const started = output.includes("6 stages")
     output += chunk
-    if (!started && output.includes("Stage 16")) child.kill("SIGINT")
+    if (!started && output.includes("6 stages")) child.kill("SIGINT")
   })
   const [code] = await once(child, "close")
   assert.equal(code, 130)

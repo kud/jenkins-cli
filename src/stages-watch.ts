@@ -1,11 +1,11 @@
 import chalk from "chalk"
-import { foldStages, formatPipelineGraph, formatWatchHeader } from "./format.js"
 import {
   createLiveFrame,
   terminalSize,
   type FrameStream,
 } from "./live-frame.js"
-import { SPINNER_FRAMES } from "./spinner.js"
+import { formatStages, type StagesOptions } from "./stages-view.js"
+import { formatNote, stateOf, viewFor } from "./view.js"
 
 const TICK_MS = 125
 const POLL_EVERY = 20 // re-fetch every 20 ticks (~2.5s); animate every tick
@@ -19,10 +19,8 @@ const sleepFor = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
 
 // A build is still worth watching only while it's actively running; any terminal
 // state (or an empty status, meaning nothing to follow) ends the loop.
-const isRunning = (data: any): boolean => {
-  const s = String(data?.status || "").toUpperCase()
-  return s === "IN_PROGRESS" || s === "PAUSED"
-}
+const isRunning = (data: any): boolean =>
+  ["running", "paused"].includes(stateOf(data?.status))
 
 const buildNumberOf = (data: any): string | undefined =>
   /^\d+$/.test(String(data?.id ?? "")) ? String(data.id) : undefined
@@ -39,15 +37,13 @@ const reasonOf = (error: any): string => {
   return error?.status === 0 ? "no response" : "unreadable answer"
 }
 
-interface WatchOptions {
+interface WatchOptions extends Omit<StagesOptions, "watching"> {
   color: boolean
-  job: string
-  build?: string
   out?: FrameStream
   sleep?: (ms: number) => Promise<void>
 }
 
-// Live pipeline view: repaints the stage graph in place, animating a spinner on
+// Live pipeline view: repaints the rows of `jenkins stages` in place, animating a spinner on
 // in-progress stages, until the build reaches a terminal state. This is the
 // CLI-layer "live" mode — passive (no navigation), so it stays ANSI + stdout
 // rather than mounting an interactive Ink surface.
@@ -59,35 +55,31 @@ interface WatchOptions {
 // only several in a row end the watch.
 export const watchStages = async (
   fetchStages: (build?: string) => Promise<any>,
-  { color, job, build, out = process.stdout, sleep = sleepFor }: WatchOptions,
+  {
+    color,
+    out = process.stdout,
+    sleep = sleepFor,
+    ...options
+  }: WatchOptions,
 ): Promise<any> => {
+  const { build } = options
   const frame = createLiveFrame(out)
   let drawn = false
 
-  const draw = (data: any, runningFrame: string, failed = 0) => {
-    const { columns: width, rows } = terminalSize(out)
-    const number = buildNumberOf(data) ?? build
-    const header = formatWatchHeader(data, { color, width, job, build: number })
-    const render = (stages: any[]) =>
-      formatPipelineGraph(
-        { ...data, stages },
-        { color, width, header, runningFrame },
-      ).split("\n")
-
-    const stages = data?.stages || []
-    const full = render(stages)
+  const draw = (data: any, tick: number | undefined, failed = 0) => {
+    const { columns, rows } = terminalSize(out)
+    const view = viewFor({ isTTY: true, columns }, { color })
     const notice = `Jenkins isn't answering, retrying (${failed}/${MAX_FAILED_POLLS})`
-    const footer = failed ? [color ? chalk.dim(notice) : notice] : []
-    const room = rows - 1 - footer.length
-    // The closing frame is never repainted, so it can be the full tree even
-    // where the live one had to be folded.
-    const lines =
-      !isRunning(data) || full.length <= room
-        ? full
-        : render(foldStages(stages, Math.max(1, room - 2))).slice(
-            0,
-            Math.max(1, room),
-          )
+    const footer = failed ? [formatNote(view, notice)] : []
+    // The closing frame is never repainted, so it can show every row even where
+    // the live one had to be folded.
+    const maxLines = isRunning(data) ? rows - 1 - footer.length : Infinity
+    const lines = formatStages(
+      view,
+      data,
+      { ...options, watching: true },
+      { maxLines, tick },
+    )
     frame.draw([...lines, ...footer])
     drawn = true
   }
@@ -139,10 +131,7 @@ export const watchStages = async (
 
     for (let tick = 0; ;) {
       const running = isRunning(data)
-      const spinner = running
-        ? SPINNER_FRAMES[tick % SPINNER_FRAMES.length]
-        : ""
-      draw(data, spinner, failure ? 0 : failed)
+      draw(data, running ? tick : undefined, failure ? 0 : failed)
       if (failure) throw failure
       if (!running) return data
       await sleep(TICK_MS)

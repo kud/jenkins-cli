@@ -1,0 +1,313 @@
+import chalk from "chalk"
+import stringWidth from "string-width"
+import { clipLine } from "./live-frame.js"
+import { SPINNER_FRAMES } from "./spinner.js"
+
+// How a command prints what it found, shared so that commands cannot drift apart.
+//
+// - At a terminal: aligned columns, a glyph and a word for every state, readable
+//   durations, and the next useful command.
+// - Piped or captured: the same facts in plain text. The word carries the state;
+//   there is no glyph, colour or hint, and names are never shortened.
+export interface View {
+  terminal: boolean
+  color: boolean
+  ascii: boolean
+  width: number
+}
+
+type Output = { isTTY?: boolean; columns?: number }
+
+// A locale that is set and is not UTF-8 cannot draw `✓`.
+const needsAscii = (env: NodeJS.ProcessEnv): boolean => {
+  const locale = env.LC_ALL || env.LC_CTYPE || env.LANG
+  return (
+    env.JENKINS_CLI_NO_ICONS === "1" ||
+    env.JENKINS_CLI_PLAIN === "1" ||
+    env.TERM === "dumb" ||
+    (!!locale && !/utf-?8/i.test(locale))
+  )
+}
+
+// Decided on stdout alone: stderr is often still a terminal when stdout is not.
+// `pretty` is the caller forcing the terminal layout, e.g. into `less -R`.
+export const viewFor = (
+  out: Output,
+  { color = false, pretty = false } = {},
+  env: NodeJS.ProcessEnv = process.env,
+): View => ({
+  terminal: !!out.isTTY || pretty,
+  color,
+  ascii: needsAscii(env),
+  width: out.columns || 80,
+})
+
+export type State =
+  | "passed"
+  | "failed"
+  | "aborted"
+  | "unstable"
+  | "skipped"
+  | "not reached"
+  | "running"
+  | "paused"
+  | "unknown"
+
+type Paint = (text: string) => string
+
+// Glyphs follow @kud/ink-ui, ASCII set included, so a state looks the same in
+// the explorer and here.
+const STATES: Record<State, { glyph: string; ascii: string; paint: Paint }> = {
+  passed: { glyph: "✓", ascii: "+", paint: chalk.green },
+  failed: { glyph: "✗", ascii: "x", paint: chalk.red },
+  aborted: { glyph: "✗", ascii: "x", paint: chalk.gray },
+  unstable: { glyph: "⚠", ascii: "!", paint: chalk.yellow },
+  skipped: { glyph: "-", ascii: "-", paint: chalk.dim },
+  "not reached": { glyph: "-", ascii: "-", paint: chalk.dim },
+  running: { glyph: SPINNER_FRAMES[0], ascii: "/", paint: chalk.cyan },
+  paused: { glyph: "◆", ascii: "*", paint: chalk.blue },
+  unknown: { glyph: "?", ascii: "?", paint: chalk.dim },
+}
+
+const JENKINS_STATES: Record<string, State> = {
+  SUCCESS: "passed",
+  FAILED: "failed",
+  FAILURE: "failed",
+  ABORTED: "aborted",
+  UNSTABLE: "unstable",
+  NOT_EXECUTED: "skipped",
+  NOT_BUILT: "skipped",
+  SKIPPED: "skipped",
+  IN_PROGRESS: "running",
+  RUNNING: "running",
+  PAUSED: "paused",
+  PAUSED_PENDING_INPUT: "paused",
+}
+
+export const stateOf = (status: unknown): State =>
+  JENKINS_STATES[String(status ?? "").toUpperCase()] ?? "unknown"
+
+const ASCII_FRAMES = ["-", "\\", "|", "/"]
+
+// The spinner's glyph at a given tick, or the still one without a tick.
+const glyphOf = (view: View, state: State, tick?: number): string => {
+  const { glyph, ascii } = STATES[state]
+  if (state !== "running" || tick === undefined)
+    return view.ascii ? ascii : glyph
+  const frames = view.ascii ? ASCII_FRAMES : SPINNER_FRAMES
+  return frames[tick % frames.length]
+}
+
+const paintWith = (view: View, paint: Paint, text: string): string =>
+  view.color && text ? paint(text) : text
+
+export const dim = (view: View, text: string): string =>
+  paintWith(view, chalk.dim, text)
+
+// 0s, <1s, 12s, 2m 2s, 1h 5m
+export const formatDuration = (ms: number): string => {
+  if (ms > 0 && ms < 1000) return "<1s"
+  const s = Math.round(ms / 1000)
+  if (s < 60) return `${s}s`
+  const m = Math.floor(s / 60)
+  if (m < 60) return `${m}m ${s % 60}s`
+  return `${Math.floor(m / 60)}h ${m % 60}m`
+}
+
+const ellipsisOf = (view: View) => (view.ascii ? "..." : "…")
+
+const shorten = (view: View, text: string, width: number): string => {
+  if (stringWidth(text) <= width) return text
+  const mark = ellipsisOf(view)
+  const room = width - mark.length
+  return room > 0 ? clipLine(text, room).trimEnd() + mark : ""
+}
+
+const pad = (text: string, width: number): string =>
+  text + " ".repeat(Math.max(0, width - stringWidth(text)))
+
+const padLeft = (text: string, width: number): string =>
+  " ".repeat(Math.max(0, width - stringWidth(text))) + text
+
+const INDENT = "  "
+const indentOf = (view: View) => (view.terminal ? INDENT : "")
+
+interface Heading {
+  state: State
+  job: string
+  build?: string
+  // What happened, when it says more than the state: "failed at Deploy".
+  detail?: string
+  duration?: number
+}
+
+// `✗ acme/api-gateway/main #951 · failed at Deploy · 40m 22s`, on one row of a
+// terminal. Short of room the job's leading folders go first, then the detail,
+// then the time; the build number and the state always stay.
+export const formatHeading = (
+  view: View,
+  { state, job, build, detail, duration }: Heading,
+  tick?: number,
+): string => {
+  const separator = view.ascii ? " - " : " · "
+  const number = build ? `#${build}` : ""
+  const time = duration === undefined ? "" : formatDuration(duration)
+  const folders = job.split("/")
+  const jobs = [
+    job,
+    ...folders
+      .slice(1)
+      .map((_, i) => `${ellipsisOf(view)}/${folders.slice(i + 1).join("/")}`),
+  ]
+  const what = detail ?? state
+  const candidates = [
+    ...jobs.map((name) => [name, what, time]),
+    ...jobs.map((name) => [name, state, time]),
+    ["", state, time],
+    ["", state, ""],
+  ].map(([name, said, took]) => ({
+    title: [name, number].filter(Boolean).join(" "),
+    said,
+    took,
+  }))
+  const textOf = ({ title, said, took }) =>
+    [title, said, took].filter(Boolean).join(separator)
+
+  const room = view.width - INDENT.length - 2
+  const chosen = view.terminal
+    ? (candidates.find((c) => stringWidth(textOf(c)) <= room) ??
+      candidates.at(-1))
+    : candidates[0]
+
+  const { paint } = STATES[state]
+  const text = [
+    paintWith(view, chalk.bold, chosen.title),
+    paintWith(view, paint, chosen.said),
+    dim(view, chosen.took),
+  ]
+    .filter(Boolean)
+    .join(separator)
+  if (!view.terminal) return text
+  return `${INDENT}${paintWith(view, paint, glyphOf(view, state, tick))} ${text}`
+}
+
+export interface Row {
+  // A row without a state only counts what could not be shown.
+  state?: State
+  name: string
+  duration?: number
+  reason?: string
+  id?: string
+  // How many stages the row stands for.
+  count?: number
+}
+
+const spineOf = (view: View, i: number, last: number): string => {
+  if (view.ascii) return i === 0 || i === last ? "+- " : "|- "
+  if (last === 0) return "── "
+  return i === 0 ? "┌─ " : i === last ? "└─ " : "├─ "
+}
+
+// State, name, duration and reason, in columns. At a terminal a name gives way
+// to the width; the state and the duration never do.
+export const formatRows = (
+  view: View,
+  rows: Row[],
+  { spine = false, ids = false, tick = undefined as number | undefined } = {},
+): string[] => {
+  const widest = (cells: string[]) =>
+    Math.max(0, ...cells.map((cell) => stringWidth(cell)))
+  const words = rows.map((r) => r.state ?? "")
+  const times = rows.map((r) =>
+    r.duration === undefined ? "" : formatDuration(r.duration),
+  )
+  const idCells = ids ? rows.map((r) => r.id ?? "") : []
+  const wordWidth = widest(words)
+  const timeWidth = widest(times)
+  const idWidth = widest(idCells)
+
+  const start =
+    indentOf(view).length +
+    (spine ? 3 : 0) +
+    (view.terminal ? 2 : 0) +
+    wordWidth +
+    2 +
+    (ids ? idWidth + 2 : 0)
+  const end = timeWidth ? timeWidth + 2 : 0
+  const longest = widest(rows.map((r) => r.name))
+  const nameWidth = view.terminal
+    ? Math.min(longest, Math.max(10, view.width - start - end))
+    : longest
+
+  // The reason sits in its own column when there is room, else right after the
+  // name, which a row with a reason and no duration leaves free.
+  const reasonCell = (row: Row, name: string, time: string): string => {
+    if (!row.reason) return ""
+    const aligned = start + nameWidth + end + 2
+    const aside = start + stringWidth(name) + 2
+    const size = stringWidth(row.reason)
+    if (!view.terminal || aligned + size <= view.width)
+      return `${pad(name, nameWidth)}${timeWidth ? `  ${padLeft(time, timeWidth)}` : ""}  ${dim(view, row.reason)}`
+    if (time) return ""
+    const said = shorten(view, row.reason, view.width - aside)
+    return said ? `${name}  ${dim(view, said)}` : ""
+  }
+
+  return rows.map((row, i) => {
+    const { state, duration } = row
+    const paint = state ? STATES[state].paint : chalk.dim
+    const name = view.terminal ? shorten(view, row.name, nameWidth) : row.name
+    const loud = state === "failed"
+    const quiet = state === "skipped" || state === "not reached" || !state
+    const paintName: Paint = loud
+      ? chalk.red.bold
+      : quiet
+        ? chalk.dim
+        : (s) => s
+    const paintWord: Paint =
+      state === "passed" ? chalk.dim : loud ? chalk.red.bold : paint
+
+    const glyph = state ? glyphOf(view, state, tick) : " "
+    const lead = [
+      indentOf(view),
+      spine ? dim(view, spineOf(view, i, rows.length - 1)) : "",
+      view.terminal
+        ? `${paintWith(view, loud ? chalk.red.bold : paint, glyph)} `
+        : "",
+      paintWith(view, paintWord, pad(words[i], wordWidth)),
+      "  ",
+      ids ? `${dim(view, pad(idCells[i], idWidth))}  ` : "",
+    ].join("")
+
+    const withReason = reasonCell(
+      row,
+      paintWith(view, paintName, name),
+      times[i],
+    )
+    if (withReason) return (lead + withReason).trimEnd()
+    const time =
+      duration === undefined ? "" : dim(view, padLeft(times[i], timeWidth))
+    return `${lead}${paintWith(view, paintName, time ? pad(name, nameWidth) : name)}${time ? `  ${time}` : ""}`.trimEnd()
+  })
+}
+
+const SHELL_SAFE = /^[\w./:@%+=,-]+$/
+const shellQuote = (word: string): string =>
+  SHELL_SAFE.test(word) ? word : `'${word.replace(/'/g, "'\\''")}'`
+
+// The next useful command, ready to copy. Only a terminal gets one.
+export const formatHint = (
+  view: View,
+  label: string,
+  args: (string | undefined)[],
+): string =>
+  view.terminal
+    ? `${INDENT}${dim(view, `${label}:`)} jenkins ${args
+        .filter((a): a is string => !!a)
+        .map(shellQuote)
+        .join(" ")}`
+    : ""
+
+// A remark under the rows. It is a fact, so a pipe gets it too.
+export const formatNote = (view: View, text: string): string =>
+  `${indentOf(view)}${dim(view, text)}`
