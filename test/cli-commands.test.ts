@@ -1,0 +1,222 @@
+import test from "node:test"
+import assert from "node:assert/strict"
+import { createServer } from "node:http"
+import type { AddressInfo } from "node:net"
+import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs"
+import { join } from "node:path"
+import { credentials, run, sandbox } from "./helpers/run-cli.js"
+
+// Real CLI runs against a stand-in for Jenkins. Routes are tried in order on
+// "METHOD path"; a number is a bare status, an object JSON, a string text.
+type Answer = number | string | object
+
+const withCli = async (
+  routes: [RegExp, Answer][],
+  check: (
+    jenkins: (...args: string[]) => ReturnType<typeof run>,
+    context: { dir: string; url: string; requests: string[] },
+  ) => Promise<void>,
+  opener?: string,
+) => {
+  const { dir, env } = sandbox(opener)
+  const requests: string[] = []
+  const server = createServer((req, res) => {
+    const request = `${req.method} ${req.url}`
+    requests.push(request)
+    const answer = routes.find(([route]) => route.test(request))?.[1] ?? 404
+    if (typeof answer === "number")
+      return res.writeHead(answer, { location: "/queue/item/9/" }).end()
+    const json = typeof answer === "object"
+    res.writeHead(200, {
+      "content-type": json ? "application/json" : "text/plain",
+    })
+    res.end(json ? JSON.stringify(answer) : answer)
+  })
+  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done))
+  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  try {
+    await check((...args) => run([...credentials(url), ...args], env), {
+      dir,
+      url,
+      requests,
+    })
+  } finally {
+    server.closeAllConnections()
+    server.close()
+  }
+}
+
+const artifact = (relativePath: string) => ({
+  fileName: relativePath.split("/").at(-1),
+  relativePath,
+})
+
+const withArtifacts = (...paths: string[]): [RegExp, Answer] => [
+  /^GET \/job\/api-gateway\/7\/api/,
+  { number: 7, result: "SUCCESS", artifacts: paths.map(artifact) },
+]
+
+test("artifacts sharing a name are all saved, each under its own path", () =>
+  withCli(
+    [
+      [/artifact\/linux\/app\.zip/, "linux"],
+      [/artifact\/mac\/App\.zip/, "mac"],
+      [/artifact\/docs\/notes\.txt/, "notes"],
+      withArtifacts("linux/app.zip", "mac/App.zip", "docs/notes.txt"),
+    ],
+    async (jenkins, { dir }) => {
+      const out = join(dir, "out")
+      const res = await jenkins("artifacts", "api-gateway", "7", "-o", out)
+      assert.equal(res.code, 0, res.stderr)
+      assert.equal(readFileSync(join(out, "linux", "app.zip"), "utf8"), "linux")
+      assert.equal(readFileSync(join(out, "mac", "App.zip"), "utf8"), "mac")
+      assert.equal(readFileSync(join(out, "notes.txt"), "utf8"), "notes")
+    },
+  ))
+
+test("two artifacts never land on the same file", () =>
+  withCli(
+    [
+      [/artifact\/a\/x\.txt/, "first"],
+      [/artifact\/A\/x\.txt/, "second"],
+      withArtifacts("a/x.txt", "A/x.txt"),
+    ],
+    async (jenkins, { dir }) => {
+      const out = join(dir, "out")
+      const res = await jenkins("artifacts", "api-gateway", "7", "-o", out)
+      assert.equal(res.code, 1)
+      assert.match(res.stderr, /A\/x\.txt.*already used/)
+      assert.equal(readFileSync(join(out, "a", "x.txt"), "utf8"), "first")
+    },
+  ))
+
+test("replacing a file that was already there is said out loud", () =>
+  withCli(
+    [[/artifact\/app\.zip/, "new"], withArtifacts("app.zip")],
+    async (jenkins, { dir }) => {
+      const out = join(dir, "out")
+      mkdirSync(out)
+      writeFileSync(join(out, "app.zip"), "old")
+      const res = await jenkins("artifacts", "api-gateway", "7", "-o", out)
+      assert.equal(res.code, 0)
+      assert.match(res.stderr, /Replaced the existing .*app\.zip/)
+      assert.equal(readFileSync(join(out, "app.zip"), "utf8"), "new")
+    },
+  ))
+
+test("a failed download does not stop the others, and fails the run", () =>
+  withCli(
+    [
+      [/artifact\/b\.txt/, "b"],
+      [/artifact\/a\.txt/, 500],
+      withArtifacts("a.txt", "b.txt"),
+    ],
+    async (jenkins, { dir }) => {
+      const out = join(dir, "out")
+      const res = await jenkins(
+        "--json",
+        "artifacts",
+        "api-gateway",
+        "7",
+        "-o",
+        out,
+      )
+      assert.equal(res.code, 1)
+      assert.deepEqual(readdirSync(out), ["b.txt"])
+      const [a, b] = JSON.parse(res.stdout)
+      assert.match(a.error, /500/)
+      assert.equal(b.savedTo, join(out, "b.txt"))
+    },
+  ))
+
+test("changes refuses a build it does not understand", () =>
+  withCli(
+    [
+      [/\/lastFailedBuild\/api/, { number: 41, actions: [] }],
+      [/\/api\/json/, { number: 42, lastBuild: { number: 42 } }],
+    ],
+    async (jenkins, { requests }) => {
+      const bad = await jenkins("changes", "api-gateway", "abc")
+      assert.equal(bad.code, 1)
+      assert.match(bad.stderr, /Invalid build number 'abc'/)
+      assert.deepEqual(requests, [])
+      const failed = await jenkins("changes", "api-gateway", "lastFailedBuild")
+      assert.match(failed.stdout, /Build #41/)
+      const latest = await jenkins("changes", "api-gateway", "latest")
+      assert.match(latest.stdout, /Build #42/)
+    },
+  ))
+
+test("--json is honoured by every command that prints a result", () =>
+  withCli(
+    [
+      [/consoleText/, "hello\n"],
+      [/^POST .*\/build$/, 201],
+      [/^POST .*\/stop$/, 200],
+      [/^POST .*cancelItem/, 200],
+      withArtifacts("app.zip"),
+      [/^GET \/job\/api-gateway\/api/, { name: "api-gateway", property: [] }],
+    ],
+    async (jenkins) => {
+      const json = async (...args: string[]) => {
+        const res = await jenkins("--json", ...args)
+        assert.equal(res.code, 0, `${args[0]}: ${res.stderr}`)
+        return JSON.parse(res.stdout)
+      }
+      const log = { job: "api-gateway", build: 7, text: "hello\n" }
+      assert.deepEqual(await json("logs", "api-gateway", "7"), log)
+      assert.deepEqual(await json("console", "api-gateway", "7"), log)
+      assert.deepEqual(await json("artifacts", "api-gateway", "7"), [
+        artifact("app.zip"),
+      ])
+      assert.deepEqual(await json("stop", "api-gateway", "7"), {
+        stopped: true,
+      })
+      for (const command of ["trigger", "build"])
+        assert.ok("location" in (await json(command, "api-gateway")))
+      assert.ok(await json("queue-cancel", "9"))
+      // After the command name too, where most people type it.
+      const after = await jenkins("logs", "api-gateway", "7", "--json")
+      assert.deepEqual(JSON.parse(after.stdout), log)
+    },
+  ))
+
+test("logs refuses --json with --follow", () =>
+  withCli([], async (jenkins, { requests }) => {
+    const res = await jenkins("logs", "api-gateway", "7", "-f", "--json")
+    assert.equal(res.code, 1)
+    assert.match(res.stderr, /--json not supported with --follow/)
+    assert.deepEqual(requests, [])
+  }))
+
+test("config add-server stores the server it is given", async () => {
+  const { dir, env } = sandbox()
+  const res = await run(
+    ["config", "add-server", "staging", ...credentials("ci.example.com")],
+    env,
+  )
+  assert.equal(res.code, 0, res.stderr)
+  const stored = JSON.parse(
+    readFileSync(join(dir, "config", "jenkins-cli", "config.json"), "utf8"),
+  )
+  assert.deepEqual(stored.servers.staging, {
+    url: "https://ci.example.com",
+    user: "u",
+    token: "t",
+  })
+})
+
+test("open goes to the nested job, and fails when nothing opened", () =>
+  withCli(
+    [],
+    async (jenkins, { url }) => {
+      const res = await jenkins("open", "acme/team/api-gateway", "7")
+      assert.equal(
+        res.stdout.trim(),
+        `${url}/job/acme/job/team/job/api-gateway/7/`,
+      )
+      assert.match(res.stderr, /Could not launch/)
+      assert.equal(res.code, 1)
+    },
+    "exit 3",
+  ))

@@ -35,8 +35,9 @@ import {
   openerCommand,
   redactConfig,
   redactRawConfig,
-  safeArtifactPath,
+  checkBuildRef,
 } from "../src/safety.js"
+import { saveArtifacts } from "../src/save-artifacts.js"
 
 // Text from the Jenkins server is sanitised before it reaches a terminal; piped
 // output keeps the server's bytes. See src/safety.ts.
@@ -109,6 +110,19 @@ program
     "--jobs <jobs>",
     "Filter/specify jobs (comma-separated). Single job hides Jobs panel.",
   )
+
+const printJson = (value: unknown) =>
+  console.log(JSON.stringify(value, null, 2))
+
+// What a command that changes something got back from Jenkins.
+const printResult = (result: unknown) =>
+  program.opts().json ? printJson(result) : console.log(term().deep(result))
+
+const logAsJson = (job: string, build: string | undefined, text: string) => ({
+  job,
+  build: build && /^\d+$/.test(build) ? Number(build) : build,
+  text,
+})
 
 // Enhanced guidance for missing required positional arguments (non-interactive usage)
 program.showHelpAfterError()
@@ -223,12 +237,13 @@ program
         return
       }
       if (action === "add-server") {
-        const { url, user, token } = opts
+        // The root command takes these options first, as in `config set`.
+        const { url, user, token } = { ...program.opts(), ...opts }
         if (!name || !url || !user || !token) {
           console.error("config add-server <name> --url --user --token")
           process.exit(1)
         }
-        addServer(name, { url: normalizeUrl(url), user, token })
+        addServer(name, { url: ensureScheme(normalizeUrl(url)), user, token })
         console.log(`Server '${name}' added.`)
         return
       }
@@ -294,8 +309,11 @@ program
       const job = spec.job
       const num = buildNumber || spec.buildNumber
       const client = await getClient()
-      const text = await client.getConsoleText(job, num)
-      process.stdout.write(term().text(text))
+      const text = await withSpinner("Fetching console…", () =>
+        client.getConsoleText(job, num),
+      )
+      if (program.opts().json) printJson(logAsJson(job, num, text))
+      else process.stdout.write(term().text(text))
     } catch (e) {
       formatError(e)
       process.exit(1)
@@ -343,6 +361,8 @@ program
   .option("--json", "Output JSON object { text } (disabled with --follow)")
   .action(async (jobOrUrl, buildNumber, cmd) => {
     const follow = cmd.follow
+    // The root command has a --json too, and takes it first.
+    const json = cmd.json || program.opts().json
     try {
       const spec = parseBuildSpecifier(jobOrUrl)
       let job = spec.job
@@ -357,23 +377,16 @@ program
           "Warning: build URL base differs from configured Jenkins URL; using configured URL.",
         )
       }
-      if (follow && cmd.json) {
+      if (follow && json) {
         console.error("--json not supported with --follow")
         process.exit(1)
       }
       if (!follow) {
-        const text = await client.getConsoleText(job, num)
-        if (cmd.json) {
-          console.log(
-            JSON.stringify(
-              { job, build: num ? parseInt(num, 10) : undefined, text },
-              null,
-              2,
-            ),
-          )
-        } else {
-          process.stdout.write(term().text(text))
-        }
+        const text = await withSpinner("Fetching logs…", () =>
+          client.getConsoleText(job, num),
+        )
+        if (json) printJson(logAsJson(job, num, text))
+        else process.stdout.write(term().text(text))
       } else {
         await client.streamConsole(job, num, (chunk) => {
           process.stdout.write(formatLogsChunk(chunk))
@@ -424,10 +437,10 @@ withParamOptions(triggerCommand).action(async (jobOrUrl, cmd) => {
     }
     const client = await getClient()
     const params = parseParams(cmd.param ?? [])
-    const res = await triggerJob(client, spec.job, params, {
-      defaults: cmd.defaults,
-    })
-    console.log(term().deep(res))
+    const res = await withSpinner("Triggering…", () =>
+      triggerJob(client, spec.job, params, { defaults: cmd.defaults }),
+    )
+    printResult(res)
   } catch (e) {
     formatError(e)
     process.exit(1)
@@ -438,10 +451,10 @@ withParamOptions(buildCommand).action(async (job, cmd) => {
   try {
     const client = await getClient()
     const params = parseParams(cmd.param ?? [])
-    const res = await triggerJob(client, job, params, {
-      defaults: cmd.defaults,
-    })
-    console.log(term().deep(res))
+    const res = await withSpinner("Triggering…", () =>
+      triggerJob(client, job, params, { defaults: cmd.defaults }),
+    )
+    printResult(res)
   } catch (e) {
     formatError(e)
     process.exit(1)
@@ -454,8 +467,10 @@ program
   .action(async (job, buildNumber) => {
     try {
       const client = await getClient()
-      const res = await client.stopBuild(job, buildNumber)
-      console.log(term().deep(res))
+      const res = await withSpinner("Stopping…", () =>
+        client.stopBuild(job, buildNumber),
+      )
+      printResult(res)
     } catch (e) {
       formatError(e)
       process.exit(1)
@@ -468,7 +483,7 @@ program
   .action(async () => {
     try {
       const client = await getClient()
-      const q = await client.getQueue()
+      const q = await withSpinner("Fetching queue…", () => client.getQueue())
       const jsonFlag = program.opts().json
       if (jsonFlag) console.log(JSON.stringify(q, null, 2))
       else
@@ -492,8 +507,10 @@ program
   .action(async (id) => {
     try {
       const client = await getClient()
-      const res = await client.cancelQueueItem(id)
-      console.log(term().deep(res))
+      const res = await withSpinner("Cancelling…", () =>
+        client.cancelQueueItem(id),
+      )
+      printResult(res)
     } catch (e) {
       formatError(e)
       process.exit(1)
@@ -506,7 +523,9 @@ program
   .action(async (job, buildNumber) => {
     try {
       const client = await getClient()
-      const rep = await client.getTestReport(job, buildNumber)
+      const rep = await withSpinner("Fetching test report…", () =>
+        client.getTestReport(job, buildNumber),
+      )
       const jsonFlag = program.opts().json
       if (jsonFlag) console.log(JSON.stringify(rep, null, 2))
       else {
@@ -636,7 +655,9 @@ program
   .action(async (job) => {
     try {
       const client = await getClient()
-      const rawDefs = await client.getJobParameters(job)
+      const rawDefs = await withSpinner("Fetching parameters…", () =>
+        client.getJobParameters(job),
+      )
       const defs = program.opts().json ? rawDefs : term().deep(rawDefs)
       if (program.opts().json) {
         console.log(JSON.stringify(defs, null, 2))
@@ -664,10 +685,11 @@ program
   .description("Show what triggered a build and which commits it contains")
   .action(async (job, buildNumber) => {
     try {
+      const build = buildNumber === "latest" ? undefined : buildNumber
+      if (build) checkBuildRef(build)
       const client = await getClient()
-      const rawInfo = await client.getBuildChanges(
-        job,
-        buildNumber ? parseInt(buildNumber, 10) : undefined,
+      const rawInfo = await withSpinner("Fetching changes…", () =>
+        client.getBuildChanges(job, build),
       )
       if (program.opts().json) {
         console.log(JSON.stringify(rawInfo, null, 2))
@@ -791,7 +813,10 @@ program
       const job = spec.job
       const num = buildNumber || spec.buildNumber
       const client = await getClient()
-      const { artifacts, build } = await client.getArtifacts(job, num)
+      const json = program.opts().json
+      const { artifacts, build } = await withSpinner("Fetching artifacts…", () =>
+        client.getArtifacts(job, num),
+      )
       let list = artifacts
       if (cmd.pattern) {
         const pat = cmd.pattern.toLowerCase()
@@ -802,6 +827,7 @@ program
         )
       }
       if (!cmd.output) {
+        if (json) return printJson(list)
         console.log(
           term()
             .deep(list)
@@ -810,28 +836,22 @@ program
         )
         return
       }
-      const fs = await import("fs")
-      fs.mkdirSync(cmd.output, { recursive: true })
-      let refused = 0
-      for (const a of list) {
-        // The name comes from the server: keep the file inside --output.
-        let outFile: string
-        try {
-          outFile = safeArtifactPath(cmd.output, a.fileName)
-        } catch (err) {
-          console.error(term().text(err.message))
-          refused++
-          continue
-        }
-        const buf = await client.downloadArtifact(
-          job,
-          build.number,
-          a.relativePath,
-        )
-        fs.writeFileSync(outFile, buf)
-        console.log(`Saved ${term().text(outFile)}`)
-      }
-      if (refused) process.exitCode = 1
+      const saved = await saveArtifacts(
+        cmd.output,
+        list,
+        (a) =>
+          withSpinner(`Downloading ${term().text(a.fileName)}…`, () =>
+            client.downloadArtifact(job, build.number, a.relativePath),
+          ),
+        ({ relativePath, savedTo, replaced, error }) => {
+          const say = (line: string) => console.error(term().text(line))
+          if (error) say(`Could not save ${relativePath}: ${error}`)
+          if (replaced) say(`Replaced the existing ${savedTo}`)
+          if (savedTo && !json) console.log(term().text(`Saved ${savedTo}`))
+        },
+      )
+      if (json) printJson(saved)
+      if (saved.some((a) => a.error)) process.exitCode = 1
     } catch (e) {
       formatError(e)
       process.exit(1)
@@ -851,7 +871,9 @@ program
       const { execFile } = await import("child_process")
       const [opener, args] = openerCommand(process.platform, url)
       execFile(opener, args, (err) => {
-        if (err) console.error(`Could not launch ${opener}: ${err.message}`)
+        if (!err) return
+        console.error(`Could not launch ${opener}: ${err.message}`)
+        process.exitCode = 1
       })
       console.log(url)
     } catch (e) {
