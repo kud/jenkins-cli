@@ -15,7 +15,6 @@ import {
 } from "@kud/jenkins"
 import { JenkinsClient } from "@kud/jenkins"
 import {
-  formatStatus,
   formatBuildList,
   formatError,
   formatLogsChunk,
@@ -37,7 +36,8 @@ import {
   checkBuildRef,
 } from "../src/safety.js"
 import { createStagesReader, formatStages } from "../src/stages-view.js"
-import { viewFor } from "../src/view.js"
+import { formatHeading, viewFor } from "../src/view.js"
+import { formatBuild } from "../src/build-view.js"
 import { unreadBuilds, unreadFolders } from "../src/unread.js"
 import { saveArtifacts } from "../src/save-artifacts.js"
 import { createLineBuffer } from "../src/line-buffer.js"
@@ -341,12 +341,14 @@ program
 
 program
   .command("status <jobOrUrl> [buildNumber]")
-  .description("Show build status by job or full build URL")
+  .description(
+    "Show a build's result, duration, cause and parameters, by job or full build URL",
+  )
   .action(async (jobOrUrl, buildNumber) => {
+    const spec = parseBuildSpecifier(jobOrUrl)
+    const job = spec.job
     try {
-      const spec = parseBuildSpecifier(jobOrUrl)
-      let job = spec.job
-      let num = buildNumber || spec.buildNumber
+      const num = buildNumber || spec.buildNumber
       const client = await getClient()
       // If full build URL provided with different base, warn (not auto-switching server yet)
       if (
@@ -365,10 +367,19 @@ program
       if (jsonFlag) {
         console.log(JSON.stringify(build, null, 2))
       } else {
-        console.log(formatStatus(term().deep(build), { pretty: useColor() }))
+        // Cleaned even for a pipe: these lines are ours, not the server's bytes.
+        const lines = formatBuild(
+          currentView(),
+          terminalCleaner(true).deep(build),
+          { job, server: program.opts().server },
+        )
+        console.log(lines.join("\n"))
       }
     } catch (e) {
-      formatError(e)
+      // A job that has never run is an answer, though not the one asked for.
+      if (!program.opts().json && /^No lastBuild/.test((e as Error)?.message))
+        console.error(formatHeading(currentView(), { state: "no builds", job }))
+      else formatError(e)
       process.exit(1)
     }
   })
