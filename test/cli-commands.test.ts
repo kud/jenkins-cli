@@ -206,6 +206,37 @@ test("config add-server stores the server it is given", async () => {
   })
 })
 
+test("config show masks every token", async () => {
+  const { env } = sandbox()
+  await run(
+    ["config", "set", "--url", "ci.example.com", "--token", "main-1234"],
+    env,
+  )
+  await run(
+    [
+      "config",
+      "add-server",
+      "staging",
+      "--url",
+      "ci.example.com",
+      "--user",
+      "u",
+      "--token",
+      "other-5678",
+    ],
+    env,
+  )
+  for (const args of [
+    ["config", "show"],
+    ["config", "--show"],
+  ]) {
+    const { stdout } = await run(args, env)
+    assert.doesNotMatch(stdout, /main-|other-/)
+    assert.match(stdout, /\*{4}1234/)
+    assert.match(stdout, /\*{4}5678/)
+  }
+})
+
 test("open goes to the nested job, and fails when nothing opened", () =>
   withCli(
     [],

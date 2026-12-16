@@ -221,7 +221,7 @@ program
     try {
       const opts = options // Commander v14 passes options object directly
       if (opts.show || action === "show") {
-        console.log(loadConfig())
+        console.log(redactConfig(loadConfig()))
         return
       }
       if (action === "set") {
