@@ -293,3 +293,98 @@ test("list of a job names the builds it could not read", () =>
       assert.match(res.stderr, /^ {2}8: .*500/m)
     },
   ))
+
+// Other programs read these fields: renaming, moving or shortening one breaks
+// them, even when the plain text looks right.
+test("status --json gives every build parameter as Jenkins sent it", () => {
+  const parameters = [
+    { _class: "hudson.model.StringParameterValue", name: "BRANCH", value: "main" },
+    { _class: "hudson.model.BooleanParameterValue", name: "CACHE", value: false },
+    { _class: "hudson.model.StringParameterValue", name: "NOTE", value: "" },
+    {
+      _class: "hudson.model.TextParameterValue",
+      name: "TARGETS",
+      value: `one\ntwo\n${"x".repeat(500)}`,
+    },
+    // Jenkins keeps the value of a password to itself.
+    { _class: "hudson.model.PasswordParameterValue", name: "DEPLOY_TOKEN" },
+  ]
+  const build = {
+    number: 7,
+    result: "FAILURE",
+    actions: [{}, { _class: "hudson.model.ParametersAction", parameters }],
+  }
+  return withCli(
+    [[/^GET \/job\/api-gateway\/7\/api\/json/, build]],
+    async (jenkins) => {
+      const res = await jenkins("status", "api-gateway", "7", "--json")
+      assert.equal(res.code, 0, res.stderr)
+      assert.deepEqual(JSON.parse(res.stdout), build)
+    },
+  )
+})
+
+test("test-report --json gives every failing test under its full name", () => {
+  const cases = Array.from({ length: 60 }, (_, i) => ({
+    className: `checkout.payment.${"Nested".repeat(40)}Test${i}`,
+    name: `pays with a saved card, ${"and again ".repeat(40)}${i}`,
+    status: i % 2 ? "REGRESSION" : "FAILED",
+    errorDetails: "expected 200, got 502",
+  }))
+  const report = {
+    totalCount: 60,
+    failCount: 60,
+    skipCount: 0,
+    // More suites than the plain text lists.
+    suites: Array.from({ length: 12 }, (_, i) => ({
+      name: `suite ${i}`,
+      cases: cases.slice(i * 5, i * 5 + 5),
+    })),
+  }
+  return withCli(
+    [[/^GET \/job\/api-gateway\/7\/testReport\/api\/json/, report]],
+    async (jenkins) => {
+      const res = await jenkins("test-report", "api-gateway", "7", "--json")
+      assert.equal(res.code, 0, res.stderr)
+      assert.deepEqual(JSON.parse(res.stdout), report)
+    },
+  )
+})
+
+for (const command of ["trigger", "build"])
+  test(`${command} without every parameter exits 1 and starts nothing`, () => {
+    const definition = (name: string, value?: string) => ({
+      name,
+      type: "StringParameterDefinition",
+      ...(value === undefined ? {} : { defaultParameterValue: { value } }),
+    })
+    const parameterDefinitions = [
+      definition("BRANCH", "main"),
+      definition("VERSION"),
+    ]
+    return withCli(
+      [
+        [/^POST .*\/buildWithParameters$/, 201],
+        [/^GET \/job\/api-gateway\/api/, { property: [{ parameterDefinitions }] }],
+      ],
+      async (jenkins, { requests }) => {
+        const posts = () => requests.filter((r) => r.startsWith("POST"))
+        // VERSION has no default, and BRANCH has one: both have to be given.
+        for (const [given, missing] of [
+          ["BRANCH=main", "VERSION"],
+          ["VERSION=1.2.0", "BRANCH"],
+        ]) {
+          const res = await jenkins(command, "api-gateway", "--param", given)
+          assert.equal(res.code, 1)
+          assert.equal(res.stdout, "")
+          assert.match(res.stderr, new RegExp(`--param ${missing}=VALUE`))
+        }
+        assert.deepEqual(posts(), [])
+
+        const all = ["--param", "BRANCH=main", "--param", "VERSION=1.2.0"]
+        const res = await jenkins(command, "api-gateway", ...all)
+        assert.equal(res.code, 0, res.stderr)
+        assert.deepEqual(posts(), ["POST /job/api-gateway/buildWithParameters"])
+      },
+    )
+  })
