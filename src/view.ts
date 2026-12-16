@@ -52,6 +52,9 @@ export type State =
   | "running"
   | "paused"
   | "no builds"
+  | "no jobs"
+  | "folder"
+  | "disabled"
   | "unknown"
 
 type Paint = (text: string) => string
@@ -67,6 +70,9 @@ const STATES: Record<State, { glyph: string; ascii: string; paint: Paint }> = {
   skipped: { glyph: "-", ascii: "-", paint: chalk.dim },
   "not run": { glyph: "-", ascii: "-", paint: chalk.dim },
   "no builds": { glyph: "-", ascii: "-", paint: chalk.dim },
+  "no jobs": { glyph: "-", ascii: "-", paint: chalk.dim },
+  folder: { glyph: " ", ascii: " ", paint: chalk.blue },
+  disabled: { glyph: "-", ascii: "-", paint: chalk.dim },
   running: { glyph: SPINNER_FRAMES[0], ascii: "/", paint: chalk.cyan },
   paused: { glyph: "◆", ascii: "*", paint: chalk.blue },
   unknown: { glyph: "?", ascii: "?", paint: chalk.dim },
@@ -158,6 +164,10 @@ export const widest = (cells: string[]): number =>
 
 const INDENT = "  "
 export const indentOf = (view: View) => (view.terminal ? INDENT : "")
+
+// A heading for something that has no state of its own, such as a folder.
+export const formatTitle = (view: View, name: string, said: string): string =>
+  `${indentOf(view)}${paintWith(view, chalk.bold, name)}${view.ascii ? " - " : " · "}${dim(view, said)}`
 
 interface Heading {
   state: State
@@ -279,7 +289,7 @@ export const formatRows = (
     const paint = state ? STATES[state].paint : chalk.dim
     const name = view.terminal ? shorten(view, row.name, nameWidth) : row.name
     const loud = state === "failed"
-    const quiet = state === "skipped" || state === "not run" || !state
+    const quiet = !state || STATES[state].paint === chalk.dim
     const paintName: Paint = loud
       ? chalk.red.bold
       : quiet

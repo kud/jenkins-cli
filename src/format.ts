@@ -44,42 +44,6 @@ const ICON_FALLBACK: Record<string, string> = {
 export const stripIcons = (s: string): string =>
   s.replace(/[\p{Extended_Pictographic}\uFE0F\u200D]+ ?/gu, "")
 
-const statusColor = (result) => {
-  switch (result) {
-    case "SUCCESS":
-      return chalk.green(result + " ✅")
-    case "FAILURE":
-      return chalk.red(result + " ❌")
-    case "ABORTED":
-      return chalk.gray(result + " ✂")
-    case "UNSTABLE":
-      return chalk.yellow(result + " ⚠")
-    default:
-      return chalk.cyan(result || "RUNNING")
-  }
-}
-
-export function formatStatus(build, { pretty = false } = {}) {
-  const { number, result, building, duration, estimatedDuration, timestamp } =
-    build
-  if (pretty) {
-    const state = building
-      ? chalk.blue("RUNNING")
-      : result
-        ? statusColor(result)
-        : chalk.blue("RUNNING")
-    const dur = building
-      ? `~${Math.round(duration / 1000)}s`
-      : `${Math.round(duration / 1000)}s`
-    return `Build #${number}: ${state} (${dur})`
-  }
-  return `#${number} ${building ? "RUNNING" : result || "UNKNOWN"} duration=${duration}`
-}
-
-export function formatBuildList(builds, { pretty = false } = {}) {
-  return builds.map((b) => formatStatus(b, { pretty })).join("\n")
-}
-
 // A job with no build colour is a folder (or an empty container). Jenkins
 // leaf jobs always report a colour (blue/red/…); folders never do.
 const isFolder = (job) => job.color === undefined || job.color === null
@@ -152,42 +116,6 @@ export function formatJobTree(jobs, { color = false } = {}) {
   }
   walk(root, "")
   return lines.join("\n")
-}
-
-// State shown for a child job: the last build's result when known, else
-// Jenkins' colour ball. `_anime`/` anime` are Jenkins' "still running" suffix.
-const COLOUR_STATE: Record<string, string> = {
-  blue: "SUCCESS",
-  red: "FAILURE",
-  yellow: "UNSTABLE",
-  aborted: "ABORTED",
-  disabled: "DISABLED",
-  notbuilt: "NOT_BUILT",
-}
-
-const childState = (child) => {
-  const anime = /anime/.test(String(child.color || ""))
-  const result = child.lastBuild?.result
-  if (result) return result
-  if (anime) return "RUNNING"
-  const base = String(child.color || "").split(/[_ ]/)[0]
-  return (base && (COLOUR_STATE[base] || base.toUpperCase())) || "NOT_BUILT"
-}
-
-// One row per child of a folder/multibranch target: folder-flagged name (same
-// jobLabel convention as formatJobList), state, and last build number when any.
-export function formatChildJobs(jobs, { color = false } = {}) {
-  return jobs
-    .map((j) =>
-      [
-        jobLabel(j.fullName || j.name || "", isFolder(j), color),
-        color ? statusColor(childState(j)) : childState(j),
-        j.lastBuild?.number != null ? `#${j.lastBuild.number}` : "",
-      ]
-        .filter(Boolean)
-        .join("\t"),
-    )
-    .join("\n")
 }
 
 export function formatError(err) {

@@ -15,12 +15,10 @@ import {
 } from "@kud/jenkins"
 import { JenkinsClient } from "@kud/jenkins"
 import {
-  formatBuildList,
   formatError,
   formatLogsChunk,
   formatJobList,
   formatJobTree,
-  formatChildJobs,
   formatDiagnosis,
 } from "../src/format.js"
 import { resolveListTarget } from "../src/list-target.js"
@@ -38,6 +36,7 @@ import {
 import { createStagesReader, formatStages } from "../src/stages-view.js"
 import { formatHeading, viewFor } from "../src/view.js"
 import { formatBuild } from "../src/build-view.js"
+import { formatBuilds, formatItems, formatNothing } from "../src/list-view.js"
 import { unreadBuilds, unreadFolders } from "../src/unread.js"
 import { saveArtifacts } from "../src/save-artifacts.js"
 import { createLineBuffer } from "../src/line-buffer.js"
@@ -793,6 +792,15 @@ program
           console.log(JSON.stringify(capped, null, 2))
           return
         }
+        if (!cmd.all && currentView().terminal && capped.length) {
+          const items = terminalCleaner(true).deep(capped)
+          console.log(
+            formatItems(currentView(), undefined, items, {
+              server: program.opts().server,
+            }).join("\n"),
+          )
+          return
+        }
         const color = useColor()
         // Tree only for the recursive view in a real terminal; a pipe or --flat
         // gets full-path lines so `list --all | grep mobile` still matches.
@@ -814,25 +822,30 @@ program
         }),
       )
       unread.report()
-      if (target.kind === "folder") {
-        if (jsonFlag) {
-          console.log(JSON.stringify(target.children, null, 2))
-        } else {
-          console.log(
-            formatChildJobs(term().deep(target.children), {
-              color: useColor(),
-            }),
-          )
-        }
+      const found = target.kind === "folder" ? target.children : target.builds
+      if (jsonFlag) {
+        console.log(JSON.stringify(found, null, 2))
         return
       }
-      if (jsonFlag) {
-        console.log(JSON.stringify(target.builds, null, 2))
-      } else {
-        console.log(
-          formatBuildList(term().deep(target.builds), { pretty: useColor() }),
+      const view = currentView()
+      if (!found.length) {
+        const said = formatNothing(
+          view,
+          spec.job,
+          target.kind === "folder" ? "no jobs" : "no builds",
         )
+        // A remark, not a row: a script reading the rows must find none.
+        if (view.terminal) console.log(said)
+        else console.error(said)
+        return
       }
+      const format = target.kind === "folder" ? formatItems : formatBuilds
+      const clean = terminalCleaner(true).deep(found)
+      console.log(
+        format(view, spec.job, clean, { server: program.opts().server }).join(
+          "\n",
+        ),
+      )
     } catch (e) {
       formatError(e)
       process.exit(1)
