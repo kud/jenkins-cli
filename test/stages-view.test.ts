@@ -63,12 +63,12 @@ test("a restarted build that failed says what ran and what did not", () => {
     print(restarted, { causes, console: log }),
     `  ✗ acme/api-gateway/main #951 · failed at E2E Tests · 40m 22s
 
-  - skipped      3 stages                       restarted from Smoke Tests
-  ✓ passed       Smoke Tests             2m 2s
-  ✗ failed       E2E Tests             38m 17s
-  - not reached  Deploy to staging
-  - not reached  Deploy to production
-  ✓ passed       Post Actions               0s
+  - skipped  3 stages                       restarted from Smoke Tests
+  ✓ passed   Smoke Tests             2m 2s
+  ✗ failed   E2E Tests             38m 17s
+  - not run  Deploy to staging
+  - not run  Deploy to production
+  ✓ passed   Post Actions               0s
 
   Why: jenkins why acme/api-gateway/main 951`,
   )
@@ -89,12 +89,12 @@ test("a pipe gets the same facts in plain text, one row per stage", () => {
   assert.equal(lines.length, 2 + data.stages.length)
   assert.match(out, /^skipped +Checkout +restarted from Smoke Tests$/m)
   assert.match(out, /^failed +E2E Tests +38m 17s$/m)
-  assert.match(out, /^not reached +Deploy to staging$/m)
+  assert.match(out, /^not run +Deploy to staging$/m)
   assert.ok(out.includes(long))
   assert.doesNotMatch(out, /[✓✗⚠◆\x1b]|Why:/)
 })
 
-test("only the console can say that a stage was not reached", () => {
+test("only the console can say that a stage was not run", () => {
   const stages = [
     stage(1, "Lint", "FAILED", 400),
     stage(2, "Unit tests", "FAILED", 61000),
@@ -104,7 +104,7 @@ test("only the console can say that a stage was not reached", () => {
   assert.deepEqual(states(stages, deploy), [
     ["Lint", "failed"],
     ["Unit tests", "failed"],
-    ["Deploy", "not reached"],
+    ["Deploy", "not run"],
   ])
   // Nothing in the console about it: a short failure is still a failure.
   assert.deepEqual(states(stages).at(-1), ["Deploy", "failed"])
@@ -123,7 +123,7 @@ test("stages after an abort or an unstable one are told apart too", () => {
     ),
     [
       ["Build", "aborted"],
-      ["Deploy", "not reached"],
+      ["Deploy", "not run"],
     ],
   )
   assert.deepEqual(
@@ -223,11 +223,11 @@ test("every line fits the terminal, wide characters included", () => {
     ],
   }
   for (const width of [60, 80, 120])
-    for (const graph of [false, true]) {
+    for (const ids of [false, true]) {
       const view = { ...terminal, width }
       const out = print(data, { causes, console: log }, view, {
         all: true,
-        graph,
+        ids,
       })
       for (const line of out.split("\n")) {
         const cells = [...line].reduce(
@@ -335,10 +335,11 @@ test("the command reads the cause and the console, and --json neither", async ()
   try {
     const plain = await stages()
     assert.equal(plain.code, 0)
-    assert.match(plain.stdout, /^not reached +Deploy to staging$/m)
+    assert.match(plain.stdout, /^not run +Deploy to staging$/m)
     assert.match(plain.stdout, /^skipped +Build +restarted from Smoke Tests$/m)
     assert.doesNotMatch(plain.stdout, /\x1b/)
     assert.match((await stages("--pretty")).stdout, /✗ /)
+    assert.equal((await stages("--graph")).stdout, plain.stdout)
 
     requests.length = 0
     const json = await stages("--json")

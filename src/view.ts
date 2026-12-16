@@ -48,7 +48,7 @@ export type State =
   | "aborted"
   | "unstable"
   | "skipped"
-  | "not reached"
+  | "not run"
   | "running"
   | "paused"
   | "unknown"
@@ -63,7 +63,7 @@ const STATES: Record<State, { glyph: string; ascii: string; paint: Paint }> = {
   aborted: { glyph: "✗", ascii: "x", paint: chalk.gray },
   unstable: { glyph: "⚠", ascii: "!", paint: chalk.yellow },
   skipped: { glyph: "-", ascii: "-", paint: chalk.dim },
-  "not reached": { glyph: "-", ascii: "-", paint: chalk.dim },
+  "not run": { glyph: "-", ascii: "-", paint: chalk.dim },
   running: { glyph: SPINNER_FRAMES[0], ascii: "/", paint: chalk.cyan },
   paused: { glyph: "◆", ascii: "*", paint: chalk.blue },
   unknown: { glyph: "?", ascii: "?", paint: chalk.dim },
@@ -202,18 +202,12 @@ export interface Row {
   count?: number
 }
 
-const spineOf = (view: View, i: number, last: number): string => {
-  if (view.ascii) return i === 0 || i === last ? "+- " : "|- "
-  if (last === 0) return "── "
-  return i === 0 ? "┌─ " : i === last ? "└─ " : "├─ "
-}
-
 // State, name, duration and reason, in columns. At a terminal a name gives way
 // to the width; the state and the duration never do.
 export const formatRows = (
   view: View,
   rows: Row[],
-  { spine = false, ids = false, tick = undefined as number | undefined } = {},
+  { ids = false, tick = undefined as number | undefined } = {},
 ): string[] => {
   const widest = (cells: string[]) =>
     Math.max(0, ...cells.map((cell) => stringWidth(cell)))
@@ -228,7 +222,6 @@ export const formatRows = (
 
   const start =
     indentOf(view).length +
-    (spine ? 3 : 0) +
     (view.terminal ? 2 : 0) +
     wordWidth +
     2 +
@@ -258,7 +251,7 @@ export const formatRows = (
     const paint = state ? STATES[state].paint : chalk.dim
     const name = view.terminal ? shorten(view, row.name, nameWidth) : row.name
     const loud = state === "failed"
-    const quiet = state === "skipped" || state === "not reached" || !state
+    const quiet = state === "skipped" || state === "not run" || !state
     const paintName: Paint = loud
       ? chalk.red.bold
       : quiet
@@ -270,7 +263,6 @@ export const formatRows = (
     const glyph = state ? glyphOf(view, state, tick) : " "
     const lead = [
       indentOf(view),
-      spine ? dim(view, spineOf(view, i, rows.length - 1)) : "",
       view.terminal
         ? `${paintWith(view, loud ? chalk.red.bold : paint, glyph)} `
         : "",

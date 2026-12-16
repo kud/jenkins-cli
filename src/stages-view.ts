@@ -96,7 +96,7 @@ export const describeStages = (
     // Two stages may share a name, and the console only gives names.
     if (skips.length && skips.length < twins) unsure.add(name)
     else if (skips.length) {
-      if (skips[0] === "failure") return { ...row, state: "not reached" }
+      if (skips[0] === "failure") return { ...row, state: "not run" }
       const reason =
         skips[0] === "unstable" ? "build was unstable" : "condition not met"
       return { ...row, state: "skipped", reason }
@@ -207,7 +207,7 @@ export const foldToFit = (rows: Row[], max: number): Row[] => {
       r.state !== state ? [r] : r === same[0] ? [summary] : [],
     )
   }
-  const folded = (["passed", "skipped", "not reached"] as State[]).reduce(
+  const folded = (["passed", "skipped", "not run"] as State[]).reduce(
     fold,
     rows,
   )
@@ -232,7 +232,6 @@ export interface StagesOptions {
   server?: string
   all?: boolean
   ids?: boolean
-  graph?: boolean
   watching?: boolean
 }
 
@@ -270,7 +269,7 @@ export const formatStages = (
   options: StagesOptions,
   { maxLines = Infinity, tick = undefined as number | undefined } = {},
 ): string[] => {
-  const { all = false, ids = false, graph = false } = options
+  const { all = false, ids = false } = options
   const build = /^\d+$/.test(String(data?.id ?? ""))
     ? String(data.id)
     : options.build
@@ -307,7 +306,7 @@ export const formatStages = (
 
   const shown = !view.terminal || all || ids ? rows : foldSkipped(rows)
   const draw = (some: Row[]) =>
-    formatRows(view, some, { spine: graph, ids, tick })
+    formatRows(view, some, { ids, tick })
   const full = [heading, "", ...draw(shown), ...footer]
   if (full.length <= maxLines) return full
   // Too short a screen: the rows matter more than what follows them.

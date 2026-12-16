@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
-import { Command } from "commander"
+import { Command, Option } from "commander"
 import {
   loadConfig,
   saveConfig,
@@ -621,7 +621,8 @@ program
   )
   .option("-a, --all", "List every skipped stage instead of counting them")
   .option("--ids", "Show the id of each stage (implies --all)")
-  .option("-g, --graph", "Draw the stages along a vertical line")
+  // It drew the stages along a line. Still accepted, so that scripts keep working.
+  .addOption(new Option("-g, --graph").hideHelp())
   .option("-w, --watch", "Live-refresh the stages until the build finishes")
   .action(async (job, buildNumber, cmd) => {
     try {
@@ -648,7 +649,6 @@ program
         server: program.opts().server,
         all: cmd.all,
         ids: cmd.ids,
-        graph: cmd.graph,
       }
 
       // Live watch: passive auto-refreshing view. Needs a TTY to redraw in
