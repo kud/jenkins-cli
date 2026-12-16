@@ -8,7 +8,8 @@ description: "Scriptable command reference — the cheat sheet, non-interactive 
 | Task                | Command                                       | Notes                                           |
 | ------------------- | --------------------------------------------- | ----------------------------------------------- |
 | Latest build status | `jenkins status job`                          | Result, duration, cause and parameters          |
-| List builds         | `jenkins list job -l 15`                      | Uses latest N builds                            |
+| List builds         | `jenkins list job -l 15`                      | Result, duration and date of the last N builds  |
+| List a folder       | `jenkins list acme/api-gateway`               | Its jobs and folders, with their last build     |
 | Stream logs         | `jenkins logs job -f`                         | Progressive API polling                         |
 | Static logs JSON    | `jenkins logs job --json`                     | Outputs `{ job, build, text }`                  |
 | Trigger build       | `jenkins trigger job`                         | Param jobs need every `--param` or `--defaults` |

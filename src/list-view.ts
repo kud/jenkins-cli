@@ -122,7 +122,7 @@ export const formatItems = (
     return {
       state: itemState(item),
       name: isFolder(item) ? `${name}/` : name,
-      reason: item.lastBuild?.number ? `#${item.lastBuild.number}` : "",
+      build: item.lastBuild?.number ? `#${item.lastBuild.number}` : undefined,
     }
   })
   const count = [

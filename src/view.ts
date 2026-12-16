@@ -236,6 +236,8 @@ export interface Row {
   state?: State
   name: string
   duration?: number
+  // A build number, shown where a row without one has its duration.
+  build?: string
   reason?: string
   id?: string
   // How many stages the row stands for.
@@ -243,15 +245,16 @@ export interface Row {
 }
 
 // State, name, duration and reason, in columns. At a terminal a name gives way
-// to the width; the state and the duration never do.
+// to the width; the state, the duration and the build number never do.
 export const formatRows = (
   view: View,
   rows: Row[],
   { ids = false, tick = undefined as number | undefined } = {},
 ): string[] => {
   const words = rows.map((r) => r.state ?? "")
-  const times = rows.map((r) =>
-    r.duration === undefined ? "" : formatDuration(r.duration),
+  const times = rows.map(
+    (r) =>
+      r.build ?? (r.duration === undefined ? "" : formatDuration(r.duration)),
   )
   const idCells = ids ? rows.map((r) => r.id ?? "") : []
   const wordWidth = widest(words)
@@ -285,7 +288,7 @@ export const formatRows = (
   }
 
   return rows.map((row, i) => {
-    const { state, duration } = row
+    const { state } = row
     const paint = state ? STATES[state].paint : chalk.dim
     const name = view.terminal ? shorten(view, row.name, nameWidth) : row.name
     const loud = state === "failed"
@@ -315,8 +318,8 @@ export const formatRows = (
       times[i],
     )
     if (withReason) return (lead + withReason).trimEnd()
-    const time =
-      duration === undefined ? "" : dim(view, padLeft(times[i], timeWidth))
+    const align = row.build ? pad : padLeft
+    const time = times[i] && dim(view, align(times[i], timeWidth))
     return `${lead}${paintWith(view, paintName, time ? pad(name, nameWidth) : name)}${time ? `  ${time}` : ""}`.trimEnd()
   })
 }
