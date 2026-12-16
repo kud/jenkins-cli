@@ -8,10 +8,16 @@ export type ListTargetResult =
   | { kind: "job"; job: string; builds: JenkinsBuild[] }
   | { kind: "folder"; job: string; children: JenkinsJob[] }
 
+type OnBuildFailure = (buildNumber: number, error: Error) => void
+
 // Structural so tests can pass a hand-written fake instead of a JenkinsClient.
 export interface ListTargetClient {
   getJob(job: string): Promise<JenkinsJob>
-  listBuilds(job: string, limit?: number): Promise<JenkinsBuild[]>
+  listBuilds(
+    job: string,
+    limit?: number,
+    opts?: { onFailure?: OnBuildFailure },
+  ): Promise<JenkinsBuild[]>
   tree<T = any>(path: string, tree?: string): Promise<T>
 }
 
@@ -22,7 +28,10 @@ export interface ListTargetClient {
 export const resolveListTarget = async (
   client: ListTargetClient,
   job: string,
-  { limit }: { limit?: number } = {},
+  {
+    limit,
+    onFailure,
+  }: { limit?: number; onFailure?: OnBuildFailure } = {},
 ): Promise<ListTargetResult> => {
   const capped = limit !== undefined && Number.isFinite(limit)
   const info = await client.getJob(job)
@@ -39,6 +48,8 @@ export const resolveListTarget = async (
     )
     return { kind: "folder", job, children }
   }
-  const builds = await client.listBuilds(job, capped ? limit : 10)
+  const builds = await client.listBuilds(job, capped ? limit : 10, {
+    onFailure,
+  })
   return { kind: "job", job, builds }
 }
