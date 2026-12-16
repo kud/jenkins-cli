@@ -4,6 +4,35 @@ All notable changes to this project are documented here.
 
 ---
 
+## 2.8.0 — 2026-12-16
+
+### Behaviour changes
+
+Scripts that read plain text should check these. The existing `--json` shapes are unchanged.
+
+- **Piped `logs -f` is now the raw log**, as `logs` already was: no added emoji or rewritten lines, and Jenkins' own colour codes are kept. `--pretty` brings the highlighting back. ([46783aa](https://github.com/kud/jenkins-cli/commit/46783aab91ab5138ff77d4fd47ab897e45627b8a))
+- **`config show` masks tokens**, down to their last four characters. ([b073359](https://github.com/kud/jenkins-cli/commit/b0733594ddb11c1dafc42e4c3735d8552a37ed0f))
+- **`stages` prints a new layout, piped too.** `--graph` is still accepted but prints the same list. ([a860c5b](https://github.com/kud/jenkins-cli/commit/a860c5b16e61627883ef69720f07f33b6c202a72))
+- `list <job>` now fails when none of the job's builds can be read; it used to print nothing. ([@kud/jenkins 2.10.0](https://github.com/kud/jenkins/blob/v2.10.0/CHANGELOG.md))
+
+### Highlights
+
+- **`jenkins stages` tells a stage that failed from one that never ran.** Jenkins marks every stage after a failure as failed too; those now read `not run`. Add `--all` for every skipped stage, `--ids` for stage ids. ([a860c5b](https://github.com/kud/jenkins-cli/commit/a860c5b16e61627883ef69720f07f33b6c202a72))
+- **In the explorer, `T` works on jobs with parameters.** It lists every parameter with its default value, and only `y` starts the build, with exactly those values. If it cannot show them all, it sends nothing and gives the command to run instead. ([@kud/jenkins-ink 0.8.0](https://github.com/kud/jenkins-ink/blob/v0.8.0/CHANGELOG.md))
+- **`search` and `list --all` name the folders they could not read**, and `list <job>` the builds, on stderr. ([bb97fdb](https://github.com/kud/jenkins-cli/commit/bb97fdb0ff72877df9226c2fb24ceb03efabb851))
+
+### Fixes
+
+- `jenkins open acme/api-gateway/main` opens the right page for a job inside folders, and fails when no browser could be started. ([c36adc6](https://github.com/kud/jenkins-cli/commit/c36adc65d48d2e410fcbc5267f479feb0e4468ef))
+- `artifacts -o` no longer saves two files with the same name over each other, and one failed download no longer stops the rest. ([c36adc6](https://github.com/kud/jenkins-cli/commit/c36adc65d48d2e410fcbc5267f479feb0e4468ef))
+- `changes` accepts names such as `lastFailedBuild` and refuses an invalid build number; it used to show the latest build for both. ([c36adc6](https://github.com/kud/jenkins-cli/commit/c36adc65d48d2e410fcbc5267f479feb0e4468ef))
+- `--json` is no longer ignored by `logs`, `console`, `artifacts`, `trigger`, `build`, `stop` and `queue-cancel`. ([c36adc6](https://github.com/kud/jenkins-cli/commit/c36adc65d48d2e410fcbc5267f479feb0e4468ef))
+- `config add-server` works again; it always failed. ([c36adc6](https://github.com/kud/jenkins-cli/commit/c36adc65d48d2e410fcbc5267f479feb0e4468ef))
+- Ctrl-C while a command is loading gives the cursor back, and `jenkins console <job> | head` stops quietly. ([b89e205](https://github.com/kud/jenkins-cli/commit/b89e205ff0046190132fb7c701422227c657af0d))
+- `logs -f` prints whole lines only, so a line split between two reads no longer comes out broken. ([b89e205](https://github.com/kud/jenkins-cli/commit/b89e205ff0046190132fb7c701422227c657af0d))
+
+---
+
 ## 2.7.0 — 2026-12-16
 
 ### Important: jobs inside folders
