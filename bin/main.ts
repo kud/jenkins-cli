@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
-import { Command } from "commander"
+import { Command, Option } from "commander"
 import {
   loadConfig,
   saveConfig,
@@ -21,7 +21,6 @@ import {
   formatLogsChunk,
   formatJobList,
   formatJobTree,
-  formatPipelineGraph,
   formatChildJobs,
   formatDiagnosis,
 } from "../src/format.js"
@@ -37,6 +36,8 @@ import {
   redactRawConfig,
   checkBuildRef,
 } from "../src/safety.js"
+import { createStagesReader, formatStages } from "../src/stages-view.js"
+import { viewFor } from "../src/view.js"
 import { saveArtifacts } from "../src/save-artifacts.js"
 import { createLineBuffer } from "../src/line-buffer.js"
 
@@ -62,6 +63,14 @@ const useColor = (): boolean => {
   if (o.color === false || process.env.NO_COLOR) return false
   return !!process.stdout.isTTY
 }
+
+// Which of the two outputs a command prints. --pretty asks for the terminal one,
+// colour included, even through a pipe.
+const currentView = () =>
+  viewFor(process.stdout, {
+    color: useColor(),
+    pretty: !!program.opts().pretty,
+  })
 
 // Single source of truth for the version: read package.json at runtime rather
 // than hardcoding a string that silently drifts on every release bump.
@@ -610,11 +619,11 @@ program
   .description(
     "Fetch pipeline stages (workflow-api plugin required); omit buildNumber (or pass 'latest') for the most recent build",
   )
-  .option("-g, --graph", "Render stages as a vertical pipeline flow")
-  .option(
-    "-w, --watch",
-    "Live-refresh the pipeline graph until the build finishes (implies --graph)",
-  )
+  .option("-a, --all", "List every skipped stage instead of counting them")
+  .option("--ids", "Show the id of each stage (implies --all)")
+  // It drew the stages along a line. Still accepted, so that scripts keep working.
+  .addOption(new Option("-g, --graph").hideHelp())
+  .option("-w, --watch", "Live-refresh the stages until the build finishes")
   .action(async (job, buildNumber, cmd) => {
     try {
       const client = await getClient()
@@ -623,43 +632,35 @@ program
         !buildNumber || buildNumber === "latest" ? undefined : buildNumber
       const jsonFlag = program.opts().json
 
-      // Live watch: passive auto-refreshing graph. Needs a TTY to redraw in
-      // place; when piped or in --json it falls through to a single render.
-      if (cmd.watch && !jsonFlag && process.stdout.isTTY) {
-        const { watchStages } = await import("../src/stages-watch.js")
-        await watchStages(
-          (build) => client.getPipelineStages(job, build).then(term().deep),
-          { color: useColor(), job, build: ref },
+      if (jsonFlag) {
+        printJson(
+          await withSpinner("Fetching stages…", () =>
+            client.getPipelineStages(job, ref),
+          ),
         )
         return
       }
 
-      const raw = await withSpinner("Fetching stages…", () =>
-        client.getPipelineStages(job, ref),
-      )
-      const data = jsonFlag ? raw : term().deep(raw)
-      if (jsonFlag) {
-        console.log(JSON.stringify(data, null, 2))
-      } else if (cmd.graph || cmd.watch) {
-        // Label from the resolved build: wfapi echoes its name/id, so "latest"
-        // still prints the concrete build (e.g. #1360), not the word "latest".
-        const build =
-          data?.name ||
-          (data?.id != null ? `#${data.id}` : ref ? `#${ref}` : "latest")
-        console.log(
-          formatPipelineGraph(data, {
-            color: useColor(),
-            width: process.stdout.columns || 80,
-            label: `${job} ${build}`,
-          }),
-        )
-      } else if (data.stages) {
-        data.stages.forEach((s) =>
-          console.log(
-            `${s.id}\t${s.name}\t${s.status}\t${Math.round((s.durationMillis || 0) / 1000)}s`,
-          ),
-        )
-      } else console.log("No stages")
+      // Cleaned even for a pipe: these lines are ours, not the server's bytes.
+      const read = createStagesReader(client, job, terminalCleaner(true).deep)
+      const options = {
+        job,
+        build: ref,
+        server: program.opts().server,
+        all: cmd.all,
+        ids: cmd.ids,
+      }
+
+      // Live watch: passive auto-refreshing view. Needs a TTY to redraw in
+      // place; when piped it falls through to a single render.
+      if (cmd.watch && process.stdout.isTTY) {
+        const { watchStages } = await import("../src/stages-watch.js")
+        await watchStages(read, { ...options, color: useColor() })
+        return
+      }
+
+      const data = await withSpinner("Fetching stages…", () => read(ref))
+      console.log(formatStages(currentView(), data, options).join("\n"))
     } catch (e) {
       formatError(e)
       process.exit(1)
