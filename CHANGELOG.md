@@ -4,6 +4,42 @@ All notable changes to this project are documented here.
 
 ---
 
+## 2.7.0 — 2026-12-16
+
+### Important: jobs inside folders
+
+Earlier versions could act on the wrong job. Please update if your jobs live in folders.
+
+- **In the explorer (`jenkins interactive`, `jenkins -i`, `--project`), `T` and `x` could trigger or abort another job with the same short name.** Picking `acme/api-gateway/main` from the list acted on the top-level `main`, and showed its builds, logs, stages and artifacts. ([@kud/jenkins-ink 0.7.0](https://github.com/kud/jenkins-ink/blob/v0.7.0/CHANGELOG.md))
+- **A job URL passed to `trigger`, `status`, `logs`, `console`, `artifacts` or `list` kept only its first folder.** `jenkins trigger https://jenkins.example.com/job/acme/job/team/job/api-gateway/` triggered `acme`. ([@kud/jenkins 2.9.0](https://github.com/kud/jenkins/blob/v2.9.0/CHANGELOG.md))
+- Not affected: full names typed as `acme/api-gateway/main`, in commands or in `jenkins interactive acme/api-gateway/main`.
+- Still open: `jenkins open acme/api-gateway/main` opens a wrong page. It only opens a page; nothing is triggered.
+
+### Highlights
+
+- **The explorer refreshes by itself while the selected build is running**; `t` turns it on or off. ([@kud/jenkins-ink 0.7.0](https://github.com/kud/jenkins-ink/blob/v0.7.0/CHANGELOG.md))
+
+### Fixes
+
+- The explorer no longer freezes on large logs or slow servers, and `q` leaves at once. ([@kud/jenkins-ink 0.7.0](https://github.com/kud/jenkins-ink/blob/v0.7.0/CHANGELOG.md)) ([a3ec53d](https://github.com/kud/jenkins-cli/commit/a3ec53dc005984c29a4f02374c5d942288eb3ff7))
+- Wrapped log lines no longer lose characters, and panes say when they are loading. ([@kud/jenkins-ink 0.7.0](https://github.com/kud/jenkins-ink/blob/v0.7.0/CHANGELOG.md))
+- `jenkins stages --watch` no longer blinks, stays on its build, and survives failed polls. ([dd18c81](https://github.com/kud/jenkins-cli/commit/dd18c81abd446f9f8cbc151b00b9093953e3ac5e), [af4b48d](https://github.com/kud/jenkins-cli/commit/af4b48d68394264892bdcd09e793393d61940514))
+- A trigger or stop that Jenkins answers with its login page now fails instead of claiming success. ([@kud/jenkins 2.9.0](https://github.com/kud/jenkins/blob/v2.9.0/CHANGELOG.md))
+
+### Security
+
+- `jenkins open` no longer goes through a shell, and control sequences in server text are removed before it reaches your terminal. ([e699096](https://github.com/kud/jenkins-cli/commit/e699096c8efeca2fa8c4da3955bb8bc7f75e5778))
+- Downloading an artifact can no longer write outside the folder you chose, and `--debug-config` shows only the end of a token. ([e699096](https://github.com/kud/jenkins-cli/commit/e699096c8efeca2fa8c4da3955bb8bc7f75e5778))
+
+<details>
+<summary>Internal (11 commits)</summary>
+
+- Moved to Ink 8 and production React, refreshed the README, icon and licence, and kept the tests away from the real browser. ([d92a0d5](https://github.com/kud/jenkins-cli/commit/d92a0d570173c98d45bced064a2b48fdad9f5343), [78ef25f](https://github.com/kud/jenkins-cli/commit/78ef25fad8075484189f47fc291b634d47034ac6), [c687739](https://github.com/kud/jenkins-cli/commit/c687739c914706a134c7f050e936f95ac7826f72), [dc8ffe1](https://github.com/kud/jenkins-cli/commit/dc8ffe1859aec4d9741bb5018863882349a4741b), [38077f1](https://github.com/kud/jenkins-cli/commit/38077f1307357f3b626583ed5bf1deb1d5752247), [2758dc3](https://github.com/kud/jenkins-cli/commit/2758dc367e801012270632e6da8d2602e9fd27bb), [d9fd332](https://github.com/kud/jenkins-cli/commit/d9fd332ab2740da5f0ecd85a1516b7e70365f948), [4eb6d6a](https://github.com/kud/jenkins-cli/commit/4eb6d6a5f7c281d625d6baa6637028ca50150c97), [4f359db](https://github.com/kud/jenkins-cli/commit/4f359db793c85eb632bed5176ebc817fb16d40a5), [eb6b779](https://github.com/kud/jenkins-cli/commit/eb6b779cf7c328f406d231162809e3c2ce864908), [e6de371](https://github.com/kud/jenkins-cli/commit/e6de3711346321b0a4e373014d676f5c2272c682))
+
+</details>
+
+---
+
 ## 2.6.2 — 2026-11-09
 
 ### Fixes
