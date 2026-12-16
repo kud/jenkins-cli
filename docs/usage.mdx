@@ -10,13 +10,13 @@ description: "Scriptable command reference — the cheat sheet, non-interactive 
 | Latest build status | `jenkins status job`                          | Add `--pretty` for coloured state + icon        |
 | List builds         | `jenkins list job -l 15`                      | Uses latest N builds                            |
 | Stream logs         | `jenkins logs job -f`                         | Progressive API polling                         |
-| Static logs JSON    | `jenkins logs job --json`                     | Outputs `{ text }`                              |
+| Static logs JSON    | `jenkins logs job --json`                     | Outputs `{ job, build, text }`                  |
 | Trigger build       | `jenkins trigger job`                         | Param jobs need every `--param` or `--defaults` |
 | Trigger param job   | `jenkins trigger job --defaults`              | Jenkins fills unpassed params                   |
 | Param build         | `jenkins build job --param KEY=V --param X=Y` | Same rules as `trigger`                         |
 | Stop build          | `jenkins stop job 456`                        | Aborts running build                            |
 | Artifacts list      | `jenkins artifacts job 456`                   | Tab separated list                              |
-| Download artifacts  | `jenkins artifacts job 456 -o out/`           | All artifacts                                   |
+| Download artifacts  | `jenkins artifacts job 456 -o out/`           | Artifacts sharing a name keep their own path    |
 | Filter artifacts    | `jenkins artifacts job 456 -p .jar`           | Simple substring                                |
 | Test summary        | `jenkins test-report job 456`                 | Add `--json` for details                        |
 | Why it failed       | `jenkins why job 456`                         | Failing stages, log tail, failed tests          |

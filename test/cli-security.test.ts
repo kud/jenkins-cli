@@ -5,53 +5,15 @@ import { createServer, type Server } from "node:http"
 import {
   chmodSync,
   existsSync,
-  mkdtempSync,
   readFileSync,
   writeFileSync,
 } from "node:fs"
-import { tmpdir } from "node:os"
-import { dirname, join } from "node:path"
-import { fileURLToPath } from "node:url"
+import { join } from "node:path"
+import { cli, root, run, sandbox } from "./helpers/run-cli.js"
 
 // End-to-end checks that run the real CLI against a local stand-in for Jenkins.
 
-const root = join(dirname(fileURLToPath(import.meta.url)), "..")
-const cli = join(root, "bin", "jenkins-cli.ts")
 const ESC = "\x1b"
-
-const sandbox = () => {
-  const dir = mkdtempSync(join(tmpdir(), "jenkins-cli-sec-"))
-  return {
-    dir,
-    env: {
-      ...process.env,
-      HOME: dir,
-      XDG_CONFIG_HOME: join(dir, "config"),
-      NO_COLOR: "1",
-      JENKINS_URL: "",
-      JENKINS_USER: "",
-      JENKINS_API_TOKEN: "",
-      JENKINS_INSTANCES: "",
-    },
-  }
-}
-
-const run = (
-  args: string[],
-  env: NodeJS.ProcessEnv,
-  cwd = root,
-): Promise<{ code: number | null; stdout: string; stderr: string }> =>
-  new Promise((done) => {
-    const child = spawn(process.execPath, ["--import", "tsx", cli, ...args], {
-      cwd,
-      env,
-    })
-    let stdout = ""
-    let stderr = ""
-    child.stdout.on("data", (d) => (stdout += d))
-    child.stderr.on("data", (d) => (stderr += d))
-    child.on("close", (code) => done({ code, stdout, stderr }))
-  })
 
 const serve = (
   handler: (url: string) => { type?: string; body: string | Buffer },
@@ -73,7 +35,7 @@ test("open passes the URL to the opener as one argument, never through a shell",
   const { dir, env } = sandbox()
   // Fake openers that record the argv they were given. Every name the CLI may
   // look up is covered, or the real one would open a browser.
-  const bin = join(dir, "bin")
+  const bin = join(dir, "recording-bin")
   const log = join(dir, "argv.log")
   spawnSync("mkdir", ["-p", bin])
   for (const opener of ["open", "xdg-open"]) {
@@ -84,7 +46,7 @@ test("open passes the URL to the opener as one argument, never through a shell",
     chmodSync(join(bin, opener), 0o755)
   }
   const marker = join(dir, "marker")
-  const envWithBin = { ...env, PATH: `${bin}:${process.env.PATH}` }
+  const envWithBin = { ...env, PATH: `${bin}:${env.PATH}` }
   const common = ["--url", "http://127.0.0.1:9", "--user", "u", "--token", "t"]
 
   // A build argument carrying shell syntax must be rejected outright.

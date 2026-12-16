@@ -1,4 +1,5 @@
 import { isAbsolute, join, relative, resolve } from "node:path"
+import { jobPath } from "@kud/jenkins"
 
 // Everything a Jenkins server sends back (console logs, job names, descriptions,
 // test and artifact names) is text an attacker with commit or job-config access
@@ -76,6 +77,13 @@ export const BUILD_PERMALINKS = [
 export const isValidBuildRef = (ref: string): boolean =>
   /^\d+$/.test(ref) || (BUILD_PERMALINKS as readonly string[]).includes(ref)
 
+export const checkBuildRef = (ref: string): void => {
+  if (!isValidBuildRef(ref))
+    throw new Error(
+      `Invalid build number '${ref}': expected digits or one of ${BUILD_PERMALINKS.join(", ")}`,
+    )
+}
+
 // The URL handed to the system opener. The build reference is validated, the
 // job is percent-encoded, and the result must be a plain http(s) URL so the
 // opener never sees a flag-like or non-web argument.
@@ -84,15 +92,12 @@ export const buildOpenUrl = (
   job: string,
   buildRef?: string | null,
 ): string => {
-  if (buildRef != null && buildRef !== "" && !isValidBuildRef(String(buildRef))) {
-    throw new Error(
-      `Invalid build number '${buildRef}': expected digits or one of ${BUILD_PERMALINKS.join(", ")}`,
-    )
-  }
-  const base = baseUrl.replace(/\/+$/, "")
-  const url = buildRef
-    ? `${base}/job/${encodeURIComponent(job)}/${buildRef}/`
-    : `${base}/job/${encodeURIComponent(job)}/`
+  if (buildRef) checkBuildRef(String(buildRef))
+  // "." and ".." survive percent-encoding and would climb out of the job.
+  if (job.split("/").some((s) => s === "." || s === ".."))
+    throw new Error(`Invalid job name '${job}'`)
+  const base = `${baseUrl.replace(/\/+$/, "")}/${jobPath(job)}/`
+  const url = buildRef ? `${base}${buildRef}/` : base
   let parsed: URL
   try {
     parsed = new URL(url)
