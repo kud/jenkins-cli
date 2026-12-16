@@ -7,7 +7,7 @@ description: "Scriptable command reference — the cheat sheet, non-interactive 
 
 | Task                | Command                                       | Notes                                           |
 | ------------------- | --------------------------------------------- | ----------------------------------------------- |
-| Latest build status | `jenkins status job`                          | Add `--pretty` for coloured state + icon        |
+| Latest build status | `jenkins status job`                          | Result, duration, cause and parameters          |
 | List builds         | `jenkins list job -l 15`                      | Uses latest N builds                            |
 | Stream logs         | `jenkins logs job -f`                         | Progressive API polling                         |
 | Static logs JSON    | `jenkins logs job --json`                     | Outputs `{ job, build, text }`                  |
@@ -38,8 +38,8 @@ argument.
 Common patterns:
 
 ```bash
-# Latest build status (pretty colors)
-jenkins status my-service --pretty
+# Latest build: result, duration, cause and parameters
+jenkins status my-service
 
 # Follow live logs of latest (or specific) build
 jenkins logs my-service -f

@@ -35,8 +35,8 @@ Binary: `jenkins`
 # Configure once
 jenkins config set --url https://ci.example.com --user alice --token $JENKINS_API_TOKEN
 
-# See latest build status (pretty)
-jenkins status my-pipeline --pretty
+# See the latest build: result, duration, cause and parameters
+jenkins status my-pipeline
 
 # Stream latest logs (follow)
 jenkins logs my-pipeline -f

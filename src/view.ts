@@ -51,6 +51,7 @@ export type State =
   | "not run"
   | "running"
   | "paused"
+  | "no builds"
   | "unknown"
 
 type Paint = (text: string) => string
@@ -60,10 +61,12 @@ type Paint = (text: string) => string
 const STATES: Record<State, { glyph: string; ascii: string; paint: Paint }> = {
   passed: { glyph: "✓", ascii: "+", paint: chalk.green },
   failed: { glyph: "✗", ascii: "x", paint: chalk.red },
-  aborted: { glyph: "✗", ascii: "x", paint: chalk.gray },
+  // Someone stopped it, which is not a failure.
+  aborted: { glyph: "⊘", ascii: "~", paint: chalk.gray },
   unstable: { glyph: "⚠", ascii: "!", paint: chalk.yellow },
   skipped: { glyph: "-", ascii: "-", paint: chalk.dim },
   "not run": { glyph: "-", ascii: "-", paint: chalk.dim },
+  "no builds": { glyph: "-", ascii: "-", paint: chalk.dim },
   running: { glyph: SPINNER_FRAMES[0], ascii: "/", paint: chalk.cyan },
   paused: { glyph: "◆", ascii: "*", paint: chalk.blue },
   unknown: { glyph: "?", ascii: "?", paint: chalk.dim },
@@ -114,6 +117,27 @@ export const formatDuration = (ms: number): string => {
   return `${Math.floor(m / 60)}h ${m % 60}m`
 }
 
+// today 14:02, yesterday 17:40, 14 Dec 09:12, 14 Dec 2025 09:12 at a terminal,
+// in local time; a pipe gets the same instant in UTC.
+export const formatWhen = (view: View, ms: number, now: number): string => {
+  const date = new Date(ms)
+  if (Number.isNaN(date.getTime())) return ""
+  if (!view.terminal) return date.toISOString().replace(/\.\d+Z$/, "Z")
+  const today = new Date(now)
+  const yesterday = new Date(now)
+  yesterday.setDate(today.getDate() - 1)
+  const time = [date.getHours(), date.getMinutes()]
+    .map((n) => String(n).padStart(2, "0"))
+    .join(":")
+  if (date.toDateString() === today.toDateString()) return `today ${time}`
+  if (date.toDateString() === yesterday.toDateString())
+    return `yesterday ${time}`
+  const month = date.toLocaleString("en-GB", { month: "short" })
+  const year =
+    date.getFullYear() === today.getFullYear() ? "" : ` ${date.getFullYear()}`
+  return `${date.getDate()} ${month}${year} ${time}`
+}
+
 const ellipsisOf = (view: View) => (view.ascii ? "..." : "…")
 
 const shorten = (view: View, text: string, width: number): string => {
@@ -123,14 +147,17 @@ const shorten = (view: View, text: string, width: number): string => {
   return room > 0 ? clipLine(text, room).trimEnd() + mark : ""
 }
 
-const pad = (text: string, width: number): string =>
+export const pad = (text: string, width: number): string =>
   text + " ".repeat(Math.max(0, width - stringWidth(text)))
 
 const padLeft = (text: string, width: number): string =>
   " ".repeat(Math.max(0, width - stringWidth(text))) + text
 
+export const widest = (cells: string[]): number =>
+  Math.max(0, ...cells.map((cell) => stringWidth(cell)))
+
 const INDENT = "  "
-const indentOf = (view: View) => (view.terminal ? INDENT : "")
+export const indentOf = (view: View) => (view.terminal ? INDENT : "")
 
 interface Heading {
   state: State
@@ -139,6 +166,8 @@ interface Heading {
   // What happened, when it says more than the state: "failed at Deploy".
   detail?: string
   duration?: number
+  // How long a running build is likely to take: "about 38m".
+  estimate?: string
 }
 
 // `✗ acme/api-gateway/main #951 · failed at Deploy · 40m 22s`, on one row of a
@@ -146,12 +175,13 @@ interface Heading {
 // then the time; the build number and the state always stay.
 export const formatHeading = (
   view: View,
-  { state, job, build, detail, duration }: Heading,
+  { state, job, build, detail, duration, estimate }: Heading,
   tick?: number,
 ): string => {
   const separator = view.ascii ? " - " : " · "
   const number = build ? `#${build}` : ""
-  const time = duration === undefined ? "" : formatDuration(duration)
+  const spent = duration === undefined ? "" : formatDuration(duration)
+  const time = spent && estimate ? `${spent} of ${estimate}` : spent
   const folders = job.split("/")
   const jobs = [
     job,
@@ -209,8 +239,6 @@ export const formatRows = (
   rows: Row[],
   { ids = false, tick = undefined as number | undefined } = {},
 ): string[] => {
-  const widest = (cells: string[]) =>
-    Math.max(0, ...cells.map((cell) => stringWidth(cell)))
   const words = rows.map((r) => r.state ?? "")
   const times = rows.map((r) =>
     r.duration === undefined ? "" : formatDuration(r.duration),

@@ -50,7 +50,14 @@ step  npm test  FAILED
 skipped (earlier failure): Deploy
 
 $ jenkins status my-pipeline
-✔ my-pipeline #42  SUCCESS  (2m 14s)
+  ✓ my-pipeline #42 · passed · 2m 14s
+
+  Started  today 14:02
+  Cause    Started by an SCM change
+
+  Parameters
+
+  BRANCH  main
 
 $ jenkins logs my-pipeline --follow
 $ jenkins interactive
