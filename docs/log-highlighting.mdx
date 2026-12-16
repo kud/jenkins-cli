@@ -16,4 +16,6 @@ Pattern-based enrichment turns plain build text into readable diagnostics.
 | Paths & URLs | `~/file.ts`, `C:\path\a.js`, `https://...`              | Cyan / underlined URLs                |
 | Progress     | `31/120 (25%)` or just `31/120`                         | Recomputed percentage                 |
 
+Highlighting applies to `logs -f` in a terminal. Piped or redirected, the log is left as Jenkins wrote it; `--pretty` highlights it anyway.
+
 Disable icons entirely: `JENKINS_CLI_NO_ICONS=1` (or `JENKINS_CLI_PLAIN=1`).
