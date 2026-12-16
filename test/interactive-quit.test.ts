@@ -33,7 +33,7 @@ for (const args of [["interactive", "api-gateway"], ["--interactive"]])
         {
           cwd: root,
           env: {
-            PATH: process.env.PATH,
+            PATH: dir, // an empty folder: no browser can be opened
             HOME: dir,
             XDG_CONFIG_HOME: dir,
             JENKINS_URL: `http://127.0.0.1:${port}`,
