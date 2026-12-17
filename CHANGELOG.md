@@ -4,6 +4,32 @@ All notable changes to this project are documented here.
 
 ---
 
+## 2.9.0 — 2026-12-17
+
+### Behaviour changes
+
+The text printed by `status`, `list`, `why` and `test-report` is new, piped too. Scripts that read it should use `--json`, whose shapes are unchanged.
+
+- **Piped `status`** is now a heading, then one fact per line (`Param    BRANCH=main`). It was `#951 FAILURE duration=2422000`. ([72629c2](https://github.com/kud/jenkins-cli/commit/72629c2700be43351a59a4c35fde36c4a1eab8ef))
+- **Piped `list <job>`** prints `failed  #951  40m 22s  2026-12-16T14:02:10Z` for each build, in place of the same old line. ([d3b2e65](https://github.com/kud/jenkins-cli/commit/d3b2e65c97698d7825feb9571ab644ed428a5120))
+- **Piped `list <folder>`** still has the full path first, then tabs, but the state is now a plain word: `failed`, not `FAILURE`. A folder reads `folder`. ([d3b2e65](https://github.com/kud/jenkins-cli/commit/d3b2e65c97698d7825feb9571ab644ed428a5120))
+- **Piped `why`** prints `failed   E2E Tests` where it had `stage E2E Tests  FAILED`. ([c4d60bd](https://github.com/kud/jenkins-cli/commit/c4d60bdad83a60c26ee19c9c3cea23d496dcfc08))
+- **Piped `test-report`** no longer prints `# Tests: …` or the suites. ([c230a39](https://github.com/kud/jenkins-cli/commit/c230a39324ddd8bdfc6d02cd0a7911bd40d91e79))
+
+Piped `list` without a job, and `list --all`, still print names only.
+
+### Highlights
+
+- **`jenkins status` shows when a build started, what started it and its parameters.** Passwords only ever show `(hidden)`. A running build shows the time spent next to the usual duration. ([72629c2](https://github.com/kud/jenkins-cli/commit/72629c2700be43351a59a4c35fde36c4a1eab8ef))
+- **`jenkins test-report` names every failing test in full**, with the first line of its error. They were only in `--json` before. ([c230a39](https://github.com/kud/jenkins-cli/commit/c230a39324ddd8bdfc6d02cd0a7911bd40d91e79))
+- **`jenkins why` opens with where the build failed**, such as `failed at E2E Tests`, and wraps long errors instead of cutting them. ([c4d60bd](https://github.com/kud/jenkins-cli/commit/c4d60bdad83a60c26ee19c9c3cea23d496dcfc08))
+- **`jenkins list` prints readable rows**, with a word for every state, the duration and the date. ([d3b2e65](https://github.com/kud/jenkins-cli/commit/d3b2e65c97698d7825feb9571ab644ed428a5120))
+- **Aborted builds have their own symbol**, `⊘`, in `stages` too. Someone stopping a build isn't a failure. ([72629c2](https://github.com/kud/jenkins-cli/commit/72629c2700be43351a59a4c35fde36c4a1eab8ef))
+
+### Fixes
+
+- A running build no longer shows a duration of 0. ([72629c2](https://github.com/kud/jenkins-cli/commit/72629c2700be43351a59a4c35fde36c4a1eab8ef))
+- A job with no builds, an empty folder and a build without a test report each say so, instead of an error or a blank line. ([72629c2](https://github.com/kud/jenkins-cli/commit/72629c2700be43351a59a4c35fde36c4a1eab8ef), [d3b2e65](https://github.com/kud/jenkins-cli/commit/d3b2e65c97698d7825feb9571ab644ed428a5120), [c230a39](https://github.com/kud/jenkins-cli/commit/c230a39324ddd8bdfc6d02cd0a7911bd40d91e79))
 ## 2.8.0 — 2026-12-16
 
 ### Behaviour changes
