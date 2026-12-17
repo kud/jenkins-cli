@@ -35,6 +35,7 @@ import {
 import { createStagesReader, formatStages } from "../src/stages-view.js"
 import { formatHeading, viewFor } from "../src/view.js"
 import { formatBuild } from "../src/build-view.js"
+import { formatNoReport, formatTestReport } from "../src/test-report-view.js"
 import { formatWhy } from "../src/why-view.js"
 import { formatBuilds, formatItems, formatNothing } from "../src/list-view.js"
 import { unreadBuilds, unreadFolders } from "../src/unread.js"
@@ -558,31 +559,36 @@ program
 
 program
   .command("test-report <job> <buildNumber>")
-  .description("Fetch JUnit test report summary for a build")
+  .description("Name every failed test of a build, with its error")
   .action(async (job, buildNumber) => {
+    const jsonFlag = program.opts().json
     try {
       const client = await getClient()
       const rep = await withSpinner("Fetching test report…", () =>
-        client.getTestReport(job, buildNumber),
+        client.getTestReport(job, buildNumber).catch(async (e) => {
+          if (jsonFlag || e?.status !== 404) throw e
+          // The same 404 stands for a wrong job or build: only a build that is
+          // there can have no report.
+          await client.getBuild(job, buildNumber).catch(() => {
+            throw e
+          })
+        }),
       )
-      const jsonFlag = program.opts().json
-      if (jsonFlag) console.log(JSON.stringify(rep, null, 2))
-      else {
-        const total = rep.totalCount
-        const fail = rep.failCount
-        const skip = rep.skipCount
-        console.log(`# Tests: ${total}  Failed: ${fail}  Skipped: ${skip}`)
-        const suites = term().deep(rep.suites)
-        if (suites) {
-          suites
-            .slice(0, 5)
-            .forEach((s) =>
-              console.log(`- ${s.name} ${s.cases?.length || 0} cases`),
-            )
-          if (suites.length > 5)
-            console.log(`... (${suites.length - 5} more suites)`)
-        }
+      if (jsonFlag) {
+        console.log(JSON.stringify(rep, null, 2))
+        return
       }
+      if (!rep) {
+        console.error(formatNoReport(currentView(), job, buildNumber))
+        process.exit(1)
+      }
+      // Cleaned even for a pipe: these lines are ours, not the server's bytes.
+      const lines = formatTestReport(
+        currentView(),
+        terminalCleaner(true).deep(rep),
+        { job, build: buildNumber, server: program.opts().server },
+      )
+      console.log(lines.join("\n"))
     } catch (e) {
       formatError(e)
       process.exit(1)

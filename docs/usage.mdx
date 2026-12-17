@@ -19,7 +19,7 @@ description: "Scriptable command reference — the cheat sheet, non-interactive 
 | Artifacts list      | `jenkins artifacts job 456`                   | Tab separated list                              |
 | Download artifacts  | `jenkins artifacts job 456 -o out/`           | Artifacts sharing a name keep their own path    |
 | Filter artifacts    | `jenkins artifacts job 456 -p .jar`           | Simple substring                                |
-| Test summary        | `jenkins test-report job 456`                 | Add `--json` for details                        |
+| Failed tests        | `jenkins test-report job 456`                 | Every failing test, with its error              |
 | Why it failed       | `jenkins why job 456`                         | Failing stages and tests, with their errors     |
 | Pipeline stages     | `jenkins stages job 456`                      | What ran, failed, or was never reached          |
 | Watch the stages    | `jenkins stages job --watch`                   | Live until that build ends                      |
