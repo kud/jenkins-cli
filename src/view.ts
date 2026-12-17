@@ -174,8 +174,12 @@ interface Heading {
   state: State
   job: string
   build?: string
+  // Said instead of the state's word, and kept like it: "2 of 412 tests failed".
+  said?: string
   // What happened, when it says more than the state: "failed at Deploy".
   detail?: string
+  // Follows what is said, when there is room: "3 skipped".
+  aside?: string
   duration?: number
   // How long a running build is likely to take: "about 38m".
   estimate?: string
@@ -186,7 +190,7 @@ interface Heading {
 // the estimate and the time; the build number and the state always stay.
 export const formatHeading = (
   view: View,
-  { state, job, build, detail, duration, estimate }: Heading,
+  { state, job, build, said: word = state, detail, aside, duration, estimate }: Heading,
   tick?: number,
 ): string => {
   const separator = view.ascii ? " - " : " · "
@@ -200,13 +204,13 @@ export const formatHeading = (
       .slice(1)
       .map((_, i) => `${ellipsisOf(view)}/${folders.slice(i + 1).join("/")}`),
   ]
-  const what = detail ?? state
+  const what = [detail ?? word, aside].filter(Boolean).join(separator)
   const candidates = [
     ...jobs.map((name) => [name, what, time]),
-    ...jobs.map((name) => [name, state, time]),
-    ...jobs.map((name) => [name, state, spent]),
-    ["", state, time],
-    ["", state, ""],
+    ...jobs.map((name) => [name, word, time]),
+    ...jobs.map((name) => [name, word, spent]),
+    ["", word, time],
+    ["", word, ""],
   ].map(([name, said, took]) => ({
     title: [name, number].filter(Boolean).join(" "),
     said,
