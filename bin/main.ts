@@ -19,7 +19,6 @@ import {
   formatLogsChunk,
   formatJobList,
   formatJobTree,
-  formatDiagnosis,
 } from "../src/format.js"
 import { resolveListTarget } from "../src/list-target.js"
 import { normalizeUrl, ensureScheme, parseBuildSpecifier } from "@kud/jenkins"
@@ -36,6 +35,7 @@ import {
 import { createStagesReader, formatStages } from "../src/stages-view.js"
 import { formatHeading, viewFor } from "../src/view.js"
 import { formatBuild } from "../src/build-view.js"
+import { formatWhy } from "../src/why-view.js"
 import { formatBuilds, formatItems, formatNothing } from "../src/list-view.js"
 import { unreadBuilds, unreadFolders } from "../src/unread.js"
 import { saveArtifacts } from "../src/save-artifacts.js"
@@ -606,19 +606,40 @@ program
             ? Number(build)
             : build
       const lines = Number.parseInt(cmd.lines, 10)
-      const d = await withSpinner("Diagnosing build…", () =>
-        client.diagnoseBuild(job, ref, {
-          lines: Number.isFinite(lines) && lines > 0 ? lines : 80,
-        }),
+      const jsonFlag = program.opts().json
+      const { d, info, running } = await withSpinner(
+        "Diagnosing build…",
+        async () => {
+          const d = await client.diagnoseBuild(job, ref, {
+            lines: Number.isFinite(lines) && lines > 0 ? lines : 80,
+          })
+          if (jsonFlag) return { d }
+          // Only for the heading: the diagnosis stands without them.
+          const [info, stages] = await Promise.all([
+            client.getBuild(job, d.build).catch(() => undefined),
+            d.result
+              ? undefined
+              : client.getPipelineStages(job, d.build).catch(() => undefined),
+          ])
+          const running: string[] = ((stages as any)?.stages ?? [])
+            .filter((s: any) => s.status === "IN_PROGRESS")
+            .map((s: any) => String(s.name))
+          return { d, info, running }
+        },
       )
-      if (program.opts().json) console.log(JSON.stringify(d, null, 2))
-      else
-        console.log(
-          formatDiagnosis(term().deep(d), {
-            color: useColor(),
-            tail: !!cmd.tail,
-          }),
-        )
+      if (jsonFlag) {
+        console.log(JSON.stringify(d, null, 2))
+        return
+      }
+      // Cleaned even for a pipe: these lines are ours, not the server's bytes.
+      const clean = terminalCleaner(true).deep
+      const out = formatWhy(currentView(), clean(d), {
+        build: info,
+        running: clean(running),
+        tail: !!cmd.tail,
+        server: program.opts().server,
+      })
+      console.log(out.join("\n"))
     } catch (e) {
       formatError(e)
       process.exit(1)
