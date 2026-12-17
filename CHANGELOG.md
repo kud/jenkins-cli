@@ -30,6 +30,7 @@ Piped `list` without a job, and `list --all`, still print names only.
 
 - A running build no longer shows a duration of 0. ([72629c2](https://github.com/kud/jenkins-cli/commit/72629c2700be43351a59a4c35fde36c4a1eab8ef))
 - A job with no builds, an empty folder and a build without a test report each say so, instead of an error or a blank line. ([72629c2](https://github.com/kud/jenkins-cli/commit/72629c2700be43351a59a4c35fde36c4a1eab8ef), [d3b2e65](https://github.com/kud/jenkins-cli/commit/d3b2e65c97698d7825feb9571ab644ed428a5120), [c230a39](https://github.com/kud/jenkins-cli/commit/c230a39324ddd8bdfc6d02cd0a7911bd40d91e79))
+
 ## 2.8.0 — 2026-12-16
 
 ### Behaviour changes
