@@ -1,5 +1,6 @@
 import chalk from "chalk"
 import stringWidth from "string-width"
+import wrapAnsi from "wrap-ansi"
 import { clipLine } from "./live-frame.js"
 import { SPINNER_FRAMES } from "./spinner.js"
 
@@ -182,7 +183,7 @@ interface Heading {
 
 // `✗ acme/api-gateway/main #951 · failed at Deploy · 40m 22s`, on one row of a
 // terminal. Short of room the job's leading folders go first, then the detail,
-// then the time; the build number and the state always stay.
+// the estimate and the time; the build number and the state always stay.
 export const formatHeading = (
   view: View,
   { state, job, build, detail, duration, estimate }: Heading,
@@ -203,6 +204,7 @@ export const formatHeading = (
   const candidates = [
     ...jobs.map((name) => [name, what, time]),
     ...jobs.map((name) => [name, state, time]),
+    ...jobs.map((name) => [name, state, spent]),
     ["", state, time],
     ["", state, ""],
   ].map(([name, said, took]) => ({
@@ -242,6 +244,34 @@ export interface Row {
   id?: string
   // How many stages the row stands for.
   count?: number
+}
+
+const paintsOf = (state?: State): { word: Paint; glyph: Paint; name: Paint } => {
+  const paint = state ? STATES[state].paint : chalk.dim
+  if (state === "failed")
+    return { word: chalk.red.bold, glyph: chalk.red.bold, name: chalk.red.bold }
+  return {
+    word: state === "passed" ? chalk.dim : paint,
+    glyph: paint,
+    name: paint === chalk.dim ? chalk.dim : (text) => text,
+  }
+}
+
+// What every row starts with: the glyph, at a terminal, and the word.
+const leadOf = (
+  view: View,
+  state: State | undefined,
+  width: number,
+  tick?: number,
+): string => {
+  const { word, glyph } = paintsOf(state)
+  const sign = state ? glyphOf(view, state, tick) : " "
+  return [
+    indentOf(view),
+    view.terminal ? `${paintWith(view, glyph, sign)} ` : "",
+    paintWith(view, word, pad(state ?? "", width)),
+    "  ",
+  ].join("")
 }
 
 // State, name, duration and reason, in columns. At a terminal a name gives way
@@ -288,29 +318,11 @@ export const formatRows = (
   }
 
   return rows.map((row, i) => {
-    const { state } = row
-    const paint = state ? STATES[state].paint : chalk.dim
     const name = view.terminal ? shorten(view, row.name, nameWidth) : row.name
-    const loud = state === "failed"
-    const quiet = !state || STATES[state].paint === chalk.dim
-    const paintName: Paint = loud
-      ? chalk.red.bold
-      : quiet
-        ? chalk.dim
-        : (s) => s
-    const paintWord: Paint =
-      state === "passed" ? chalk.dim : loud ? chalk.red.bold : paint
-
-    const glyph = state ? glyphOf(view, state, tick) : " "
-    const lead = [
-      indentOf(view),
-      view.terminal
-        ? `${paintWith(view, loud ? chalk.red.bold : paint, glyph)} `
-        : "",
-      paintWith(view, paintWord, pad(words[i], wordWidth)),
-      "  ",
-      ids ? `${dim(view, pad(idCells[i], idWidth))}  ` : "",
-    ].join("")
+    const paintName = paintsOf(row.state).name
+    const lead =
+      leadOf(view, row.state, wordWidth, tick) +
+      (ids ? `${dim(view, pad(idCells[i], idWidth))}  ` : "")
 
     const withReason = reasonCell(
       row,
@@ -318,10 +330,65 @@ export const formatRows = (
       times[i],
     )
     if (withReason) return (lead + withReason).trimEnd()
-    const align = row.build ? pad : padLeft
-    const time = times[i] && dim(view, align(times[i], timeWidth))
+    const time =
+      times[i] && dim(view, row.build ?? padLeft(times[i], timeWidth))
     return `${lead}${paintWith(view, paintName, time ? pad(name, nameWidth) : name)}${time ? `  ${time}` : ""}`.trimEnd()
   })
+}
+
+export interface Detail {
+  text: string
+  quiet?: boolean
+  // A link follows the text when it fits, else it gets a line to itself. It is
+  // never wrapped, which would break it.
+  link?: string
+  separator?: string
+}
+
+// Something that went wrong, and the lines that explain it.
+export interface Finding {
+  state: State
+  name: string
+  details?: Detail[]
+}
+
+export const findingWidth = (findings: Finding[]): number =>
+  widest(findings.map((f) => f.state))
+
+// Like formatRows, for text that has to be read whole: it wraps under itself.
+export const formatFindings = (
+  view: View,
+  findings: Finding[],
+  width = findingWidth(findings),
+): string[] => {
+  const start = indentOf(view).length + (view.terminal ? 2 : 0) + width + 2
+  const room = Math.max(20, view.width - start)
+  const under = " ".repeat(start)
+  const wrap = (text: string): string[] =>
+    view.terminal
+      ? wrapAnsi(text, room, { hard: true, trim: false }).split("\n")
+      : [text]
+
+  const detailLines = ({ text, quiet, link, separator = " " }: Detail) => {
+    const joined = [text, link].filter(Boolean).join(separator)
+    const lines =
+      link && view.terminal && stringWidth(joined) > room
+        ? [...(text ? wrap(text) : []), link]
+        : link
+          ? [joined]
+          : wrap(text)
+    return lines.map((line) =>
+      (under + (quiet ? dim(view, line) : line)).trimEnd(),
+    )
+  }
+  return findings.flatMap(({ state, name, details = [] }) => [
+    ...wrap(name).map(
+      (line, i) =>
+        (i ? under : leadOf(view, state, width)) +
+        paintWith(view, paintsOf(state).name, line.trim()),
+    ),
+    ...details.flatMap(detailLines),
+  ])
 }
 
 const SHELL_SAFE = /^[\w./:@%+=,-]+$/

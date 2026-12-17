@@ -60,7 +60,7 @@ const isActive = (state: State) => state === "running" || state === "paused"
 const stagesOf = (data: any): any[] =>
   Array.isArray(data?.stages) ? data.stages : []
 
-const listNames = (names: string[]): string =>
+export const listNames = (names: string[]): string =>
   names.length > 2
     ? `${names.slice(0, 2).join(", ")} and ${names.length - 2} more`
     : names.join(" and ")
