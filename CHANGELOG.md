@@ -4,6 +4,13 @@ All notable changes to this project are documented here.
 
 ---
 
+## 2.9.1 — 2026-12-17
+
+### Fixes
+
+- **`jenkins why` finds errors that carry their own name**, such as `AssertionError:` and `TypeError:`. It used to print the last 80 lines of the log instead. In `--json`, only the content of `errorLines` can differ. ([87fed2b](https://github.com/kud/jenkins-cli/commit/87fed2b9a8346edeb261f42b25cfa5bdc20069cb))
+- A web page in place of a Jenkins answer, from a proxy for example, is now an error instead of an empty answer. ([87fed2b](https://github.com/kud/jenkins-cli/commit/87fed2b9a8346edeb261f42b25cfa5bdc20069cb))
+
 ## 2.9.0 — 2026-12-17
 
 ### Behaviour changes
