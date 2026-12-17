@@ -183,7 +183,7 @@ interface Heading {
 
 // `✗ acme/api-gateway/main #951 · failed at Deploy · 40m 22s`, on one row of a
 // terminal. Short of room the job's leading folders go first, then the detail,
-// then the time; the build number and the state always stay.
+// the estimate and the time; the build number and the state always stay.
 export const formatHeading = (
   view: View,
   { state, job, build, detail, duration, estimate }: Heading,
@@ -204,6 +204,7 @@ export const formatHeading = (
   const candidates = [
     ...jobs.map((name) => [name, what, time]),
     ...jobs.map((name) => [name, state, time]),
+    ...jobs.map((name) => [name, state, spent]),
     ["", state, time],
     ["", state, ""],
   ].map(([name, said, took]) => ({
@@ -329,8 +330,8 @@ export const formatRows = (
       times[i],
     )
     if (withReason) return (lead + withReason).trimEnd()
-    const align = row.build ? pad : padLeft
-    const time = times[i] && dim(view, align(times[i], timeWidth))
+    const time =
+      times[i] && dim(view, row.build ?? padLeft(times[i], timeWidth))
     return `${lead}${paintWith(view, paintName, time ? pad(name, nameWidth) : name)}${time ? `  ${time}` : ""}`.trimEnd()
   })
 }
