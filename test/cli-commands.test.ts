@@ -388,3 +388,35 @@ for (const command of ["trigger", "build"])
       },
     )
   })
+
+test("list --param keeps the builds whose parameters match, in one request", () =>
+  withCli(
+    [
+      [/^GET \/job\/acme\/job\/deploy\/api\/json\?depth=1/, { name: "deploy", builds: [{ number: 2 }] }],
+      [
+        /^GET \/job\/acme\/job\/deploy\/api\/json\?tree=/,
+        {
+          builds: [
+            { number: 3, result: "FAILURE", building: false, duration: 5000, actions: [{ parameters: [{ name: "PR_NUMBER", value: "99" }] }] },
+            { number: 2, result: "SUCCESS", building: false, duration: 5000, actions: [{}, { parameters: [{ name: "PR_NUMBER", value: "123" }, { name: "ENV", value: "qa" }] }] },
+          ],
+        },
+      ],
+    ],
+    async (jenkins, { requests }) => {
+      const res = await jenkins("list", "acme/deploy", "--param", "PR_NUMBER=123", "--param", "ENV=qa")
+      assert.equal(res.code, 0, res.stderr)
+      assert.match(res.stdout, /#2/)
+      assert.doesNotMatch(res.stdout, /#3/)
+      assert.equal(requests.filter((r) => /tree=/.test(r)).length, 1)
+      assert.equal(requests.some((r) => /\/job\/acme\/job\/deploy\/\d+\//.test(r)), false)
+
+      const json = await jenkins("--json", "list", "acme/deploy", "--param", "PR_NUMBER=123")
+      assert.equal(json.code, 0, json.stderr)
+      assert.deepEqual(JSON.parse(json.stdout).map((b: any) => b.number), [2])
+
+      const bad = await jenkins("list", "acme/deploy", "--param", "oops")
+      assert.equal(bad.code, 1)
+      assert.match(bad.stderr, /KEY=VALUE/)
+    },
+  ))
