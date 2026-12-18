@@ -20,7 +20,7 @@ import {
   formatJobList,
   formatJobTree,
 } from "../src/format.js"
-import { resolveListTarget } from "../src/list-target.js"
+import { parseParam, resolveListTarget } from "../src/list-target.js"
 import { normalizeUrl, ensureScheme, parseBuildSpecifier } from "@kud/jenkins"
 import { withSpinner, createSpinner } from "../src/spinner.js"
 import { parseParams, triggerJob } from "../src/trigger-plan.js"
@@ -785,6 +785,11 @@ program
     "Recurse into folders and list every job (concurrent crawl)",
   )
   .option("--flat", "With --all, force a flat list instead of a tree")
+  .option(
+    "--param <KEY=VALUE>",
+    "Only builds started with this parameter; repeatable, all must match (looks back 50 builds)",
+    (value: string, all: string[] = []) => [...all, value],
+  )
   .action(async (jobOrUrl, cmd) => {
     try {
       const client = await getClient()
@@ -841,11 +846,13 @@ program
       }
       const spec = parseBuildSpecifier(jobOrUrl)
       const limit = cmd.limit ? parseInt(cmd.limit, 10) : undefined
+      const params = (cmd.param ?? []).map(parseParam)
       const unread = unreadBuilds()
       const target = await withSpinner("Fetching…", () =>
         resolveListTarget(client, spec.job, {
           limit,
           onFailure: unread.onFailure,
+          params,
         }),
       )
       unread.report()

@@ -9,6 +9,7 @@ description: "Scriptable command reference — the cheat sheet, non-interactive 
 | ------------------- | --------------------------------------------- | ----------------------------------------------- |
 | Latest build status | `jenkins status job`                          | Result, duration, cause and parameters          |
 | List builds         | `jenkins list job -l 15`                      | Result, duration and date of the last N builds  |
+| Filter by parameter | `jenkins list job --param PR_NUMBER=123`      | Only builds started with that parameter         |
 | List a folder       | `jenkins list acme/api-gateway`               | Its jobs and folders, with their last build     |
 | Stream logs         | `jenkins logs job -f`                         | Progressive API polling                         |
 | Static logs JSON    | `jenkins logs job --json`                     | Outputs `{ job, build, text }`                  |
@@ -52,6 +53,10 @@ jenkins console https://ci.example.com/job/my-service/128/
 
 # List recent builds (limit 20)
 jenkins list my-service -l 20
+
+# Only builds started with these parameters (repeatable, all must match;
+# looks back 50 builds). Matches a deploy to its PR.
+jenkins list deploy-job --param PR_NUMBER=123
 ```
 
 `<jobOrUrl>` accepts either:
