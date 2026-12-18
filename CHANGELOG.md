@@ -4,6 +4,12 @@ All notable changes to this project are documented here.
 
 ---
 
+## 2.10.0 — 2026-12-18
+
+### Highlights
+
+- **`jenkins list <job>` can filter builds by parameter**, with a repeatable `--param KEY=VALUE`, such as `--param BRANCH=main`. It checks the last 50 builds, and `--param` on a folder or a malformed `KEY=VALUE` is a clear error. ([cbc5b6c](https://github.com/kud/jenkins-cli/commit/cbc5b6c59f3d5e613cf143770eda49eaf52529d7))
+
 ## 2.9.1 — 2026-12-17
 
 ### Fixes
