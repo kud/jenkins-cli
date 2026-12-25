@@ -43,7 +43,7 @@
   },
   "homepage": "https://kud.io/projects/jenkins-cli",
   "engines": {
-    "node": ">=22"
+    "node": ">=22.12"
   },
   "sideEffects": false,
   "publishConfig": {
